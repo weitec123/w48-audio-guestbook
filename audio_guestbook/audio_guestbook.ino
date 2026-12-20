@@ -77,7 +77,7 @@ int recordMode = 0;
 
 // Zustandsvariablen
 bool wasOffHook = false;
-bool isRecording = false;
+volatile bool isRecording = false;
 File currentRecordFile;
 String currentRecordFilename = "";
 uint32_t recordDataBytes = 0;
@@ -93,10 +93,12 @@ unsigned long lastButtonDebounce = 0;
 bool buttonPressDetected = false;
 
 // 16 kHz Hardware-Timer & Ringpuffer fuer lueckenlose Aufnahme
-#define RING_BUF_SIZE 8192
+#define RING_BUF_SIZE 16384
+constexpr size_t RECORD_WRITE_SAMPLES = 1024;
 int16_t ringBuffer[RING_BUF_SIZE];
 volatile uint32_t ringHead = 0;
-uint32_t ringTail = 0;
+volatile uint32_t ringTail = 0;
+volatile uint32_t droppedRecordSamples = 0;
 hw_timer_t *recTimer = NULL;
 int32_t lpFiltered = 0;
 void IRAM_ATTR onRecordSample() {
@@ -114,6 +116,8 @@ void IRAM_ATTR onRecordSample() {
     if (nextHead != ringTail) {
       ringBuffer[ringHead] = (int16_t)val;
       ringHead = nextHead;
+    } else {
+      droppedRecordSamples++;
     }
   }
 }
@@ -506,55 +510,82 @@ void writePcmWavHeader(File &file, uint32_t dataLen) {
   file.write((const uint8_t*)&dataLen, 4);
 }
 
-void startRecording() {
-  // 1. SOFORT den Mikrofon-Timer & Ringpuffer starten (0 ms Verzögerung nach dem Piepton!),
-  //    damit die erste Sekunde während des SD-Karten-Öffnens bereits im RAM gepuffert wird!
-  recordDataBytes = 0;
+// Reserve the guest file and complete potentially slow storage operations before
+// playing the recording-ready tone.
+bool prepareRecording() {
+  if (!recTimer) {
+    recTimer = timerBegin(1000000);
+    if (!recTimer) {
+      Serial.println("Aufnahme-Timer konnte nicht erstellt werden.");
+      return false;
+    }
+    timerAttachInterrupt(recTimer, &onRecordSample);
+    timerStop(recTimer);
+  }
+  timerRestart(recTimer);
+  timerAlarm(recTimer, 62, true, 0);
+
   int currentRaw = analogRead(MIC_PIN);
   if (currentRaw > 200 && currentRaw < 3800) {
-    micDcBias = currentRaw; // Sofort auf aktuellen Gleichspannungs-Pegel setzen (kein Einschwing-Knacksen!)
+    micDcBias = currentRaw;
   }
-  ringHead = 0;
-  ringTail = 0;
-  recordStartMillis = millis();
-  isRecording = true;
 
-  if (!recTimer) {
-    recTimer = timerBegin(1000000); // 1 MHz Takt
-    timerAttachInterrupt(recTimer, &onRecordSample);
-  }
-  timerAlarm(recTimer, 62, true, 0); // 16.129 kHz (exakt ~16 kHz)
-
-  // 2. Dateiname bestimmen & auf SD-Karte anlegen (währenddessen puffert der Timer schon live!)
   if (recordMode == 1) {
     currentRecordFilename = "/greeting.wav";
-    Serial.println("Starte Aufnahme: NEUE ANSAGE (/greeting.wav)");
   } else if (recordMode == 2) {
     currentRecordFilename = "/easter_1.wav";
-    Serial.println("Starte Aufnahme: EASTER EGG 1 (/easter_1.wav)");
   } else if (recordMode == 3) {
     currentRecordFilename = "/easter_7.wav";
-    Serial.println("Starte Aufnahme: EASTER EGG 2 (/easter_7.wav)");
   } else {
     char filename[32];
-    snprintf(filename, sizeof(filename), "/recordings/rec_%04d.wav", nextRecordNum++);
+    do {
+      snprintf(filename, sizeof(filename), "/recordings/rec_%04d.wav", nextRecordNum++);
+    } while (storageFS->exists(filename));
     prefs.putInt("nextNum", nextRecordNum);
     currentRecordFilename = String(filename);
-    guestFileThisCall = currentRecordFilename;
-    Serial.print("Aufnahme gestartet: ");
-    Serial.println(filename);
   }
 
   currentRecordFile = storageFS->open(currentRecordFilename, "w");
   if (!currentRecordFile) {
-    Serial.println("Fehler beim Erstellen der Datei!");
-    isRecording = false;
-    timerAlarm(recTimer, 0, false, 0);
-    return;
+    Serial.println("Fehler beim Erstellen der Aufnahmedatei!");
+    return false;
   }
 
   uint8_t zeroBuf[44] = {0};
-  currentRecordFile.write(zeroBuf, 44);
+  if (currentRecordFile.write(zeroBuf, sizeof(zeroBuf)) != sizeof(zeroBuf)) {
+    currentRecordFile.close();
+    if (recordMode == 0) storageFS->remove(currentRecordFilename);
+    Serial.println("Fehler beim Schreiben des WAV-Headers!");
+    return false;
+  }
+  currentRecordFile.flush();
+  if (recordMode == 0) guestFileThisCall = currentRecordFilename;
+  Serial.printf("Aufnahme vorbereitet: %s\n", currentRecordFilename.c_str());
+  return true;
+}
+
+void beginPreparedRecording() {
+  recordDataBytes = 0;
+  droppedRecordSamples = 0;
+  ringHead = 0;
+  ringTail = 0;
+  recordStartMillis = millis();
+  isRecording = true;
+  timerStart(recTimer);
+}
+
+// Existing special recording codes retain their previous trigger behavior.
+void startRecording() {
+  if (prepareRecording()) {
+    beginPreparedRecording();
+  }
+}
+
+void cancelPreparedGuestRecording() {
+  // The filename was unique and has never contained an actual guest recording.
+  currentRecordFile.close();
+  storageFS->remove(currentRecordFilename);
+  guestFileThisCall = "";
 }
 
 void stopRecording() {
@@ -562,15 +593,15 @@ void stopRecording() {
   isRecording = false;
 
   if (recTimer) {
-    timerAlarm(recTimer, 0, false, 0); // Timer stoppen
+    timerStop(recTimer);
   }
 
   // Restliche Samples aus dem Ringpuffer noch in die Datei schreiben
   if (currentRecordFile) {
-    int16_t pcmChunk[256];
+    int16_t pcmChunk[RECORD_WRITE_SAMPLES];
     while (ringTail != ringHead) {
       int count = 0;
-      while (ringTail != ringHead && count < 256) {
+      while (ringTail != ringHead && count < RECORD_WRITE_SAMPLES) {
         pcmChunk[count++] = ringBuffer[ringTail];
         ringTail = (ringTail + 1) % RING_BUF_SIZE;
       }
@@ -593,7 +624,9 @@ void stopRecording() {
 
   writePcmWavHeader(currentRecordFile, recordDataBytes);
   currentRecordFile.close();
-  Serial.printf("Aufnahme beendet & gespeichert: %s (%d Sek.)\n", currentRecordFilename.c_str(), durationSec);
+  Serial.printf("Aufnahme beendet: %s (%lu ms, %lu Samples gespeichert, %lu Ringpuffer-Verluste)\n",
+                currentRecordFilename.c_str(), (unsigned long)(millis() - recordStartMillis),
+                (unsigned long)(recordDataBytes / 2), (unsigned long)droppedRecordSamples);
 
   // Modus wieder zurücksetzen
   recordMode = 0;
@@ -1038,6 +1071,8 @@ void handleDownloadAllZip() {
   }
 }
 
+bool mdnsActive = false;
+
 void startWiFiNetwork() {
   if (wifiSSID.length() > 0) {
     WiFi.mode(WIFI_STA);
@@ -1052,7 +1087,7 @@ void startWiFiNetwork() {
     if (WiFi.status() == WL_CONNECTED) {
       Serial.print("WLAN verbunden (kein störender AP-Beacon!): ");
       Serial.println(WiFi.localIP());
-      MDNS.begin("audio-guestbook");
+      mdnsActive = MDNS.begin("audio-guestbook");
       return;
     }
   }
@@ -1060,7 +1095,7 @@ void startWiFiNetwork() {
   WiFi.mode(WIFI_AP_STA);
   WiFi.setTxPower(WIFI_POWER_11dBm);
   WiFi.softAP("W48-Guestbook", "guestbook123");
-  MDNS.begin("audio-guestbook");
+  mdnsActive = MDNS.begin("audio-guestbook");
 }
 
 void setup() {
@@ -1344,14 +1379,23 @@ void loop() {
     dialedCode = "";
     buttonPressDetected = false;
     Serial.println("📞 Hoerer abgenommen -> Schalte WLAN komplett aus fuer glasklaren Ton!");
+    // Stop multicast DNS while its network interface is still valid.
+    if (mdnsActive) {
+      MDNS.end();
+      mdnsActive = false;
+    }
     WiFi.mode(WIFI_OFF);
     delay(150);
 
     // Begrüßung abspielen (bricht sofort ab, sobald gedreht oder der Knopf gedrückt wird)
     if (play_greeting(true, true) && pulseCount == 0 && dialedCode.length() == 0 && !buttonPressDetected && digitalRead(BUTTON_PIN) == HIGH) {
       delay(200);
-      if (play_beep() && pulseCount == 0 && dialedCode.length() == 0 && !buttonPressDetected && digitalRead(BUTTON_PIN) == HIGH) {
-        startRecording();
+      if (isHandsetOffHook() && pulseCount == 0 && digitalRead(BUTTON_PIN) == HIGH && prepareRecording()) {
+        if (play_beep() && isHandsetOffHook() && pulseCount == 0 && dialedCode.length() == 0 && !buttonPressDetected && digitalRead(BUTTON_PIN) == HIGH) {
+          beginPreparedRecording();
+        } else {
+          cancelPreparedGuestRecording();
+        }
       }
     } else if (buttonPressDetected || digitalRead(BUTTON_PIN) == LOW) {
       buttonPressDetected = false;
@@ -1362,7 +1406,7 @@ void loop() {
     }
   }
 
-  // Aufnahme laeuft (Unkomprimiertes 16-Bit PCM, 512-Byte Blöcke für SD-Karte)
+  // Aufnahme: größere SD-Schreibblöcke, Ringpuffer fängt kurze Schreibpausen ab.
   if (isRecording && offHook) {
     // Pruefe Maximaldauer
     if ((millis() - recordStartMillis) / 1000 >= (uint32_t)maxRecordSec) {
@@ -1370,13 +1414,13 @@ void loop() {
       stopRecording();
       play_busy_tone(4); // Besetztton abspielen
     } else {
-      // Ringpuffer leeren und in 512-Byte Blöcken (256 Samples à 2 Bytes) auf SD schreiben
+      // Ringpuffer in 2048-Byte-Blöcken auf SD schreiben.
       uint32_t head = ringHead;
       uint32_t available = (head >= ringTail) ? (head - ringTail) : (RING_BUF_SIZE - ringTail + head);
 
-      if (available >= 256 && currentRecordFile) {
-        int16_t pcmChunk[256];
-        for (int i = 0; i < 256; i++) {
+      if (available >= RECORD_WRITE_SAMPLES && currentRecordFile) {
+        int16_t pcmChunk[RECORD_WRITE_SAMPLES];
+        for (size_t i = 0; i < RECORD_WRITE_SAMPLES; i++) {
           pcmChunk[i] = ringBuffer[ringTail];
           ringTail = (ringTail + 1) % RING_BUF_SIZE;
         }
