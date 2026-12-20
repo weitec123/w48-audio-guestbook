@@ -84,11 +84,17 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <p>Aktuelle Ansage: <span class="badge">%GREETING_STATUS%</span></p>
     <div style="display:flex; gap:10px; align-items:center; flex-wrap: wrap;">
       <button class="btn btn-success" onclick="playTest()">▶️ Ansage am H&ouml;rer abspielen</button>
-      <form action="/upload_greeting" method="POST" enctype="multipart/form-data" style="display:inline-flex; gap:10px; align-items:center;">
-        <input type="file" name="greeting" accept=".wav" required>
-        <button type="submit" class="btn">Neue .wav hochladen</button>
+      <form id="greetingUpload" action="/upload_greeting" method="POST" enctype="multipart/form-data" style="display:inline-flex; flex-wrap:wrap; gap:10px; align-items:center;">
+        <input type="file" id="greetingFile" accept=".wav,.opus,.ogg,audio/ogg,audio/opus,audio/wav" aria-label="Ansage als WAV oder WhatsApp-Opus" required>
+        <button type="submit" class="btn">Ansage hochladen</button>
+      </form>
+      <form id="greetingReset" action="/reset_audio" method="POST"
+            onsubmit="return confirm('Eigene Ansage löschen und die Standardansage wiederherstellen? Die Gästenachrichten bleiben erhalten.')">
+        <input type="hidden" name="type" value="greeting">
+        <button type="submit" class="btn btn-sm btn-danger">Standardansage wiederherstellen</button>
       </form>
     </div>
+    <p id="greetingInfo" role="status">WAV oder WhatsApp (.opus, .ogg). Die Umwandlung erfolgt lokal im Browser.</p>
   </div>
 
   <!-- Aufnahmen -->
@@ -258,6 +264,67 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <script>
+async function greetingWav(file) {
+  // Decode, downmix and resample locally, even on the phone's offline Wi-Fi.
+  const rate = 16000;
+  const decoder = new OfflineAudioContext(1, 1, rate);
+  const decoded = await decoder.decodeAudioData(await file.arrayBuffer());
+  const mixer = new OfflineAudioContext(1, decoded.length, rate);
+  const source = mixer.createBufferSource();
+  source.buffer = decoded;
+  source.connect(mixer.destination);
+  source.start();
+  const samples = (await mixer.startRendering()).getChannelData(0);
+  // The firmware starts playback at byte 44. Do not include metadata chunks.
+  const data = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  function tag(offset, text) {
+    for (let i = 0; i < text.length; i++) data.setUint8(offset + i, text.charCodeAt(i));
+  }
+  tag(0, 'RIFF');
+  data.setUint32(4, data.byteLength - 8, true);
+  tag(8, 'WAVEfmt ');
+  data.setUint32(16, 16, true);
+  data.setUint16(20, 1, true);
+  data.setUint16(22, 1, true);
+  data.setUint32(24, rate, true);
+  data.setUint32(28, rate * 2, true);
+  data.setUint16(32, 2, true);
+  data.setUint16(34, 16, true);
+  tag(36, 'data');
+  data.setUint32(40, samples.length * 2, true);
+  samples.forEach((v, i) => {
+    const x = Math.max(-1, Math.min(1, v));
+    data.setInt16(44 + 2 * i, Math.round(x * (x < 0 ? 32768 : 32767)), true);
+  });
+  return new Blob([data], {type:'audio/wav'});
+}
+
+document.getElementById('greetingUpload').onsubmit = async function(event) {
+  event.preventDefault();
+  const input = document.getElementById('greetingFile');
+  const info = document.getElementById('greetingInfo');
+  const file = input.files[0];
+  if (!file || input.disabled) return;
+  const controls = document.querySelectorAll('#greetingUpload button, #greetingReset button, #greetingFile');
+  controls.forEach(el => el.disabled = true);
+  let sending = false;
+  try {
+    info.textContent = 'Ansage wird umgewandelt …';
+    const wav = await greetingWav(file);
+    const body = new FormData();
+    body.append('greeting', wav, 'greeting.wav');
+    sending = true;
+    info.textContent = 'Ansage wird hochgeladen. Hörer bitte aufgelegt lassen.';
+    const response = await fetch(this.action, {method:'POST', body});
+    if (!response.ok) throw new Error();
+    location.reload();
+  } catch (error) {
+    info.textContent = sending ? 'Upload fehlgeschlagen. Verbindung und Speicher prüfen.'
+      : 'Datei konnte nicht gelesen werden. Bitte Chrome oder eine WAV-Datei verwenden.';
+  } finally {
+    controls.forEach(el => el.disabled = false);
+  }
+};
 function updateVolLabel(val) {
   document.getElementById('volVal').innerText = val + ' %';
 }

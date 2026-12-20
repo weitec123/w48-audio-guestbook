@@ -7,10 +7,8 @@
 #include <LittleFS.h>
 #include <SPI.h>
 #include <SD.h>
-#include "sd_diskio.h"
-extern "C" {
-#include "diskio.h"
-}
+#include <esp_rom_crc.h>
+#include <memory>
 #include <driver/i2s.h>
 #include <math.h>
 #include <vector>
@@ -83,6 +81,9 @@ File currentRecordFile;
 String currentRecordFilename = "";
 uint32_t recordDataBytes = 0;
 int nextRecordNum = 1;
+// Die Wiedergabe bezieht sich bis zum Auflegen auf den vorherigen Gast.
+int firstNumberThisCall = 1;
+String guestFileThisCall;
 unsigned long recordStartMillis = 0;
 unsigned long lastRingCheckMillis = 0;
 int32_t micDcBias = 1450;
@@ -135,30 +136,6 @@ void IRAM_ATTR onDialPulse() {
     pulseCount++;
     lastPulseTime = now;
   }
-}
-
-static const uint32_t crc32_tab[] = {
-  0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419, 0x706af48f, 0xe963a535, 0x9e6495a3,
-  0x0edb8832, 0x79dcb8a4, 0xe0d5e91e, 0x97d2d988, 0x09b64c2b, 0x7eb17cbd, 0xe7b82d07, 0x90bf1d91,
-  0x1db71064, 0x6ab020f2, 0xf3b97148, 0x84be41de, 0x1adad47d, 0x6ddde4eb, 0xf4d4b551, 0x83d385c7,
-  0x136c9856, 0x646ba8c0, 0xfd62f97a, 0x8a65c9ec, 0x14015c4f, 0x63066cd9, 0xfa0f3d63, 0x8d080df5,
-  0x3b6e20c8, 0x4c69105e, 0xd56041e4, 0xa2677172, 0x3c03e4d1, 0x4b04d447, 0xd20d85fd, 0xa50ab56b,
-  0x35b5a8fa, 0x42b2986c, 0xdbbbc9d6, 0xacbcf940, 0x32d86ce3, 0x45df5c75, 0xdcd60dcf, 0xabd13d59,
-  0x26d930ac, 0x51de003a, 0xc8d75180, 0xbfd06116, 0x21b4f4b5, 0x56b3c423, 0xcfba9599, 0xb8bda50f,
-  0x2802b89e, 0x5f058808, 0xc60cd9b2, 0xb10be924, 0x2f6f7c87, 0x58684c11, 0xc1611dab, 0xb6662d3d
-};
-
-uint32_t calc_crc32(File &f) {
-  uint32_t crc = 0xFFFFFFFF;
-  f.seek(0);
-  uint8_t buf[256];
-  while (f.available()) {
-    size_t len = f.read(buf, sizeof(buf));
-    for (size_t i = 0; i < len; i++) {
-      crc = (crc >> 8) ^ crc32_tab[(crc ^ buf[i]) & 0xFF];
-    }
-  }
-  return crc ^ 0xFFFFFFFF;
 }
 
 // G.711 u-law (PCMU) Audio Codec (2:1 Kompression fuer WAV)
@@ -450,7 +427,7 @@ void play_last_recording() {
 
   String lastFile = "";
   // Schnellsuche rückwärts ab der aktuellen Aufnahmenummer (dauert < 5 ms statt Sekunden!)
-  for (int n = nextRecordNum - 1; n >= 1; n--) {
+  for (int n = firstNumberThisCall - 1; n >= 1; n--) {
     char candidate[32];
     snprintf(candidate, sizeof(candidate), "/recordings/rec_%04d.wav", n);
     if (storageFS->exists(candidate)) {
@@ -465,8 +442,8 @@ void play_last_recording() {
     if (root && root.isDirectory()) {
       String fname = root.getNextFileName();
       while (fname.length() > 0) {
-        if (!fname.startsWith("/")) lastFile = "/recordings/" + fname;
-        else lastFile = fname;
+        String path = fname.startsWith("/") ? fname : "/recordings/" + fname;
+        if (path != guestFileThisCall && path.endsWith(".wav")) lastFile = path;
         fname = root.getNextFileName();
       }
       root.close();
@@ -475,7 +452,10 @@ void play_last_recording() {
 
   if (lastFile.length() > 0) {
     Serial.println("Spiele letzte Aufnahme im Hoerer ab: " + lastFile);
-    play_wav_file(lastFile.c_str(), true, true);
+    // Die noch gedrückte Taste darf die eigene Wiedergabe nicht abbrechen.
+    play_wav_file(lastFile.c_str(), true, false);
+  } else {
+    Serial.println("Keine vorherige Nachricht vorhanden.");
   }
 }
 
@@ -559,6 +539,7 @@ void startRecording() {
     snprintf(filename, sizeof(filename), "/recordings/rec_%04d.wav", nextRecordNum++);
     prefs.putInt("nextNum", nextRecordNum);
     currentRecordFilename = String(filename);
+    guestFileThisCall = currentRecordFilename;
     Serial.print("Aufnahme gestartet: ");
     Serial.println(filename);
   }
@@ -944,108 +925,116 @@ void handleSaveSettings() {
   server.send(303);
 }
 
+// Stream stored ZIP entries once. Bit 3 moves CRC and sizes after each WAV.
 void handleDownloadAllZip() {
-  File root = storageFS->open("/recordings");
-  if (!root || !root.isDirectory()) {
-    server.send(404, "text/plain", "Keine Aufnahmen vorhanden");
+  struct Entry {
+    String name;
+    uint32_t size, offset, crc;
+  };
+  std::vector<Entry> entries;
+  uint64_t length = 22;
+  {
+    File root = storageFS->open("/recordings");
+    if (!root || !root.isDirectory()) {
+      server.send(404, "text/plain", "Aufnahmeordner fehlt");
+      return;
+    }
+    for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+      if (isHandsetOffHook()) {
+        server.send(409, "text/plain", "Telefon in Benutzung");
+        return;
+      }
+      if (f.isDirectory()) continue;
+      String name = f.name();
+      name = name.substring(name.lastIndexOf('/') + 1);
+      if (!name.endsWith(".wav")) continue;
+      length += 30 + 16 + 46 + 2 * name.length() + uint64_t(f.size());
+      if (length >= UINT32_MAX || entries.size() >= 65534 || name.length() > 255) {
+        server.send(413, "text/plain", "Archiv zu gross fuer ZIP32");
+        return;
+      }
+      entries.push_back({name, uint32_t(f.size()), 0, 0});
+    }
+  }
+
+  constexpr size_t block = 8192;
+  std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[block]);
+  if (!buffer) {
+    server.send(503, "text/plain", "Nicht genug Arbeitsspeicher");
     return;
   }
-
   WiFiClient client = server.client();
-  client.println("HTTP/1.1 200 OK");
-  client.println("Content-Type: application/zip");
-  client.println("Content-Disposition: attachment; filename=\"audio_guestbook_recordings.zip\"");
-  client.println("Connection: close");
-  client.println();
-
-  struct ZipEntry {
-    String name;
-    uint32_t size;
-    uint32_t crc;
-    uint32_t offset;
-  };
-  std::vector<ZipEntry> entries;
-  uint32_t currentOffset = 0;
-
-  File f = root.openNextFile();
-  while (f) {
-    if (!f.isDirectory()) {
-      ZipEntry e;
-      String fname = String(f.name());
-      int sIdx = fname.lastIndexOf('/');
-      if (sIdx >= 0) fname = fname.substring(sIdx + 1);
-      e.name = fname;
-      e.size = f.size();
-      e.crc = calc_crc32(f);
-      e.offset = currentOffset;
-
-      uint16_t nameLen = e.name.length();
-      uint8_t lfh[30] = {
-        0x50, 0x4b, 0x03, 0x04,
-        0x14, 0x00,
-        0x00, 0x00,
-        0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00,
-        (uint8_t)(e.crc & 0xFF), (uint8_t)((e.crc >> 8) & 0xFF), (uint8_t)((e.crc >> 16) & 0xFF), (uint8_t)((e.crc >> 24) & 0xFF),
-        (uint8_t)(e.size & 0xFF), (uint8_t)((e.size >> 8) & 0xFF), (uint8_t)((e.size >> 16) & 0xFF), (uint8_t)((e.size >> 24) & 0xFF),
-        (uint8_t)(e.size & 0xFF), (uint8_t)((e.size >> 8) & 0xFF), (uint8_t)((e.size >> 16) & 0xFF), (uint8_t)((e.size >> 24) & 0xFF),
-        (uint8_t)(nameLen & 0xFF), (uint8_t)((nameLen >> 8) & 0xFF),
-        0x00, 0x00
-      };
-
-      client.write(lfh, 30);
-      client.write((const uint8_t*)e.name.c_str(), nameLen);
-      currentOffset += 30 + nameLen;
-
-      f.seek(0);
-      uint8_t buffer[512];
-      while (f.available()) {
-        size_t r = f.read(buffer, sizeof(buffer));
-        client.write(buffer, r);
-        currentOffset += r;
-      }
-      entries.push_back(e);
+  uint32_t offset = 0;
+  auto sendBytes = [&](const uint8_t *data, size_t count) {
+    while (count) {
+      // The web server runs on the same thread as the hook switch.
+      if (isHandsetOffHook() || !client.connected()) return false;
+      size_t sent = client.write(data, count);
+      if (!sent) return false;
+      offset += sent;
+      data += sent;
+      count -= sent;
     }
-    f = root.openNextFile();
-  }
-
-  uint32_t cdStart = currentOffset;
-  for (auto &e : entries) {
-    uint16_t nameLen = e.name.length();
-    uint8_t cdh[46] = {
-      0x50, 0x4b, 0x01, 0x02,
-      0x14, 0x00,
-      0x14, 0x00,
-      0x00, 0x00,
-      0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00,
-      (uint8_t)(e.crc & 0xFF), (uint8_t)((e.crc >> 8) & 0xFF), (uint8_t)((e.crc >> 16) & 0xFF), (uint8_t)((e.crc >> 24) & 0xFF),
-      (uint8_t)(e.size & 0xFF), (uint8_t)((e.size >> 8) & 0xFF), (uint8_t)((e.size >> 16) & 0xFF), (uint8_t)((e.size >> 24) & 0xFF),
-      (uint8_t)(e.size & 0xFF), (uint8_t)((e.size >> 8) & 0xFF), (uint8_t)((e.size >> 16) & 0xFF), (uint8_t)((e.size >> 24) & 0xFF),
-      (uint8_t)(nameLen & 0xFF), (uint8_t)((nameLen >> 8) & 0xFF),
-      0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00,
-      0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00,
-      (uint8_t)(e.offset & 0xFF), (uint8_t)((e.offset >> 8) & 0xFF), (uint8_t)((e.offset >> 16) & 0xFF), (uint8_t)((e.offset >> 24) & 0xFF)
-    };
-    client.write(cdh, 46);
-    client.write((const uint8_t*)e.name.c_str(), nameLen);
-    currentOffset += 46 + nameLen;
-  }
-  uint32_t cdSize = currentOffset - cdStart;
-
-  uint16_t totalEntries = entries.size();
-  uint8_t eocd[22] = {
-    0x50, 0x4b, 0x05, 0x06,
-    0x00, 0x00, 0x00, 0x00,
-    (uint8_t)(totalEntries & 0xFF), (uint8_t)((totalEntries >> 8) & 0xFF),
-    (uint8_t)(totalEntries & 0xFF), (uint8_t)((totalEntries >> 8) & 0xFF),
-    (uint8_t)(cdSize & 0xFF), (uint8_t)((cdSize >> 8) & 0xFF), (uint8_t)((cdSize >> 16) & 0xFF), (uint8_t)((cdSize >> 24) & 0xFF),
-    (uint8_t)(cdStart & 0xFF), (uint8_t)((cdStart >> 8) & 0xFF), (uint8_t)((cdStart >> 16) & 0xFF), (uint8_t)((cdStart >> 24) & 0xFF),
-    0x00, 0x00
+    return true;
   };
-  client.write(eocd, 22);
+  auto sendName = [&](const String &name) {
+    return sendBytes(reinterpret_cast<const uint8_t*>(name.c_str()), name.length());
+  };
+  auto put32 = [](uint8_t *p, uint32_t value) {
+    for (int n = 0; n < 4; ++n) p[n] = value >> (8 * n);
+  };
+  auto stream = [&]() -> bool {
+    char header[240];
+    int len = snprintf(header, sizeof(header),
+      "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\n"
+      "Content-Disposition: attachment; filename=\"audio_guestbook_recordings.zip\"\r\n"
+      "Content-Length: %lu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+      (unsigned long)length);
+    if (len <= 0 || size_t(len) >= sizeof(header) ||
+        !sendBytes(reinterpret_cast<const uint8_t*>(header), len)) return false;
+    offset = 0;
+    for (auto &e : entries) {
+      File f = storageFS->open(("/recordings/" + e.name).c_str(), "r");
+      if (!f || f.size() != e.size) return false;
+      e.offset = offset;
+      uint8_t local[30] = {0x50,0x4b,3,4,20,0,8,8,0,0,0,0,33,0};
+      local[26] = e.name.length();
+      if (!sendBytes(local, sizeof(local)) || !sendName(e.name)) return false;
+      uint32_t remaining = e.size;
+      while (remaining) {
+        if (isHandsetOffHook()) return false;
+        size_t want = remaining < block ? remaining : block;
+        if (f.read(buffer.get(), want) != want) return false;
+        e.crc = esp_rom_crc32_le(e.crc, buffer.get(), want);
+        if (!sendBytes(buffer.get(), want)) return false;
+        remaining -= want;
+      }
+      uint8_t descriptor[16] = {0x50,0x4b,7,8};
+      put32(descriptor + 4, e.crc);
+      put32(descriptor + 8, e.size);
+      put32(descriptor + 12, e.size);
+      if (!sendBytes(descriptor, sizeof(descriptor))) return false;
+    }
+    uint32_t start = offset;
+    for (const auto &e : entries) {
+      uint8_t central[46] = {0x50,0x4b,1,2,20,0,20,0,8,8,0,0,0,0,33,0};
+      put32(central + 16, e.crc);
+      put32(central + 20, e.size);
+      put32(central + 24, e.size);
+      central[28] = e.name.length();
+      put32(central + 42, e.offset);
+      if (!sendBytes(central, sizeof(central)) || !sendName(e.name)) return false;
+    }
+    uint8_t end[22] = {0x50,0x4b,5,6};
+    put32(end + 8, uint32_t(entries.size()) * 0x10001u);
+    put32(end + 12, offset - start);
+    put32(end + 16, start);
+    return offset + sizeof(end) == length && sendBytes(end, sizeof(end));
+  };
+  if (!stream()) {
+    Serial.println("ZIP abgebrochen (Hoerer, SD oder Netzwerk).");
+    client.stop();
+  }
 }
 
 void startWiFiNetwork() {
@@ -1088,7 +1077,7 @@ void setup() {
   digitalWrite(BELL_PIN_A, LOW);
   digitalWrite(BELL_PIN_B, LOW);
 
-  if (!LittleFS.begin(true)) {
+  if (!LittleFS.begin(false)) {
     Serial.println("LittleFS Mount fehlgeschlagen!");
   }
   if (!LittleFS.exists("/recordings")) {
@@ -1097,20 +1086,14 @@ void setup() {
 
   // MicroSD-Karte initialisieren (CS=10, MOSI=13, SCK=12, MISO=11)
   SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
-  if (!SD.begin(SD_CS, SPI, 1000000, "/sd", 5, true)) {
-    Serial.println("SD-Mount fehlgeschlagen -> Repariere Partitionstabelle (Sektor 0) und formatiere FAT32...");
-    uint8_t pdrv = sdcard_init(SD_CS, &SPI, 1000000);
-    if (pdrv != 0xFF) {
-      if (disk_initialize(pdrv) == 0) {
-        uint8_t zeroBuf[512] = {0};
-        sd_write_raw(pdrv, zeroBuf, 0);
-      }
-      sdcard_uninit(pdrv);
-    }
+  // A transient mount error must never erase guest recordings.
+  bool mounted = SD.begin(SD_CS, SPI, 1000000, "/sd", 5, false);
+  if (!mounted) {
+    SD.end();
     delay(100);
-    SD.begin(SD_CS, SPI, 1000000, "/sd", 5, true);
+    mounted = SD.begin(SD_CS, SPI, 1000000, "/sd", 5, false);
   }
-  if (SD.cardType() != CARD_NONE && SD.totalBytes() > 0) {
+  if (mounted && SD.cardType() != CARD_NONE && SD.totalBytes() > 0) {
     sdCardMounted = true;
     storageFS = &SD;
     if (!SD.exists("/recordings")) {
@@ -1279,6 +1262,11 @@ void loop() {
 
   bool offHook = isHandsetOffHook();
 
+  if (offHook && !wasOffHook) {
+    firstNumberThisCall = nextRecordNum;
+    guestFileThisCall = "";
+  }
+
   // Waehlscheiben-Erkennung mit Toleranz-Raster (1, 5, 9)
   if (pulseCount > 0 && (millis() - lastPulseTime > 200)) {
     int rawPulses = pulseCount;
@@ -1327,7 +1315,7 @@ void loop() {
     if (millis() - lastButtonDebounce > 50) { // 50 ms Entprellung
       lastButtonState = btnReading;
       lastButtonDebounce = millis();
-      if (btnReading == LOW) { // Gedrückt
+      if (btnReading == LOW && offHook && wasOffHook) { // Gedrückt
         Serial.println("🔘 Taster gedrueckt: Letzte Aufnahme abspielen!");
         if (isRecording) {
           stopRecording();
