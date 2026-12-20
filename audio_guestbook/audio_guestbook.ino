@@ -35,6 +35,7 @@
 #define SD_MOSI 13
 #define SD_SCK  12
 #define SD_MISO 11
+constexpr uint32_t SD_SPI_CLOCK_HZ = 4000000;
 
 bool sdCardMounted = false;
 fs::FS* storageFS = &LittleFS;
@@ -622,7 +623,7 @@ String buildRecordingsTable() {
       html += "<td>" + String(sz / 1024) + " KB</td>";
       html += "<td>" + String(durationSec) + " Sek.</td>";
       html += "<td>";
-      html += "<audio controls src='/download?file=" + name + "' style='height:30px; vertical-align:middle; margin-right:8px;'></audio>";
+      html += "<audio controls preload='none' src='/download?file=" + name + "' style='height:30px; vertical-align:middle; margin-right:8px;'></audio>";
       html += "<a href='/download?file=" + name + "' class='btn btn-sm' download>💾</a>";
       html += "</td>";
       html += "<td><button class='btn btn-danger btn-sm' onclick='deleteFile(\"" + name + "\")'>🗑️</button></td>";
@@ -1087,11 +1088,11 @@ void setup() {
   // MicroSD-Karte initialisieren (CS=10, MOSI=13, SCK=12, MISO=11)
   SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   // A transient mount error must never erase guest recordings.
-  bool mounted = SD.begin(SD_CS, SPI, 1000000, "/sd", 5, false);
+  bool mounted = SD.begin(SD_CS, SPI, SD_SPI_CLOCK_HZ, "/sd", 5, false);
   if (!mounted) {
     SD.end();
     delay(100);
-    mounted = SD.begin(SD_CS, SPI, 1000000, "/sd", 5, false);
+    mounted = SD.begin(SD_CS, SPI, SD_SPI_CLOCK_HZ, "/sd", 5, false);
   }
   if (mounted && SD.cardType() != CARD_NONE && SD.totalBytes() > 0) {
     sdCardMounted = true;
