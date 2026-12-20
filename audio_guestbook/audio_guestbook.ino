@@ -631,14 +631,41 @@ void stopRecording() {
   recordMode = 0;
 }
 
-String buildRecordingsTable() {
+String escapeHtml(String value) {
+  value.replace("&", "&amp;");
+  value.replace("<", "&lt;");
+  value.replace(">", "&gt;");
+  value.replace("\"", "&quot;");
+  value.replace("'", "&#39;");
+  return value;
+}
+
+String encodeQueryValue(const String &value) {
+  const char hex[] = "0123456789ABCDEF";
+  String encoded;
+  encoded.reserve(value.length());
+  for (size_t i = 0; i < value.length(); i++) {
+    uint8_t c = value[i];
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~') {
+      encoded += static_cast<char>(c);
+    } else {
+      encoded += '%';
+      encoded += hex[c >> 4];
+      encoded += hex[c & 15];
+    }
+  }
+  return encoded;
+}
+
+String buildRecordingList(int &count) {
+  count = 0;
   File root = storageFS->open("/recordings");
   if (!root || !root.isDirectory()) {
     return "<div class='empty-state'>Keine Aufnahmen vorhanden.</div>";
   }
 
-  String html = "<table><thead><tr><th>Dateiname</th><th>Gr&ouml;&szlig;e</th><th>Dauer</th><th>Anh&ouml;ren / Download</th><th>Aktion</th></tr></thead><tbody>";
-  int count = 0;
+  String html;
   File f = root.openNextFile();
   while (f) {
     if (!f.isDirectory()) {
@@ -647,39 +674,25 @@ String buildRecordingsTable() {
       int slashIdx = name.lastIndexOf('/');
       if (slashIdx >= 0) name = name.substring(slashIdx + 1);
       size_t sz = f.size();
-      int durationSec = (sz >= 44) ? ((sz - 44) / 32000) : 0;
+      size_t durationSec = (sz >= 44) ? (sz - 44) / 32000 : 0;
       if (durationSec == 0 && sz > 44) durationSec = 1;
+      char duration[24];
+      snprintf(duration, sizeof(duration), "%lu:%02lu", (unsigned long)(durationSec / 60), (unsigned long)(durationSec % 60));
 
-      html += "<tr>";
-      html += "<td><strong>" + name + "</strong></td>";
-      html += "<td>" + String(sz / 1024) + " KB</td>";
-      html += "<td>" + String(durationSec) + " Sek.</td>";
-      html += "<td>";
-      html += "<audio controls preload='none' src='/download?file=" + name + "' style='height:30px; vertical-align:middle; margin-right:8px;'></audio>";
-      html += "<a href='/download?file=" + name + "' class='btn btn-sm' download>💾</a>";
-      html += "</td>";
-      html += "<td><button class='btn btn-danger btn-sm' onclick='deleteFile(\"" + name + "\")'>🗑️</button></td>";
-      html += "</tr>";
+      String safeName = escapeHtml(name);
+      html += "<div class='record-row' data-file='" + safeName + "'>";
+      html += "<button type='button' class='play-button' data-action='play' aria-label='Anhören'>▶</button>";
+      html += "<div class='record-name'><strong>" + safeName + "</strong><small>" + String(sz / 1024) + " KB &middot; WAV</small></div>";
+      html += "<span class='record-duration'>" + String(duration) + "</span><div class='record-actions'>";
+      html += "<a class='icon-button' data-action='download' href='/download?file=" + encodeQueryValue(name) + "' download aria-label='Herunterladen'>↓</a>";
+      html += "<button type='button' class='icon-button delete' data-action='delete' aria-label='Löschen'>×</button></div></div>";
     }
     f = root.openNextFile();
   }
-  html += "</tbody></table>";
   if (count == 0) {
-    return "<div class='empty-state'>Noch keine Aufnahmen vorhanden. Nimm den H&ouml;rer ab, um die erste Nachricht zu testen!</div>";
+    return "<div class='empty-state'>Noch keine Aufnahmen vorhanden. Nimm den Hörer ab, um eine Nachricht aufzunehmen.</div>";
   }
   return html;
-}
-
-int getRecordCount() {
-  File root = storageFS->open("/recordings");
-  if (!root || !root.isDirectory()) return 0;
-  int c = 0;
-  File f = root.openNextFile();
-  while (f) {
-    if (!f.isDirectory()) c++;
-    f = root.openNextFile();
-  }
-  return c;
 }
 
 void handleRoot() {
@@ -705,9 +718,7 @@ void handleRoot() {
   String freeStr = (freeBytes >= 1048576) ? (String(freeBytes / 1048576.0, 1) + " MB") : (String(freeBytes / 1024) + " KB");
 
   String page = FPSTR(INDEX_HTML);
-  if (sdCardMounted) {
-    page.replace("Interner Flash (LittleFS).", "MicroSD-Karte (16-Bit PCM Studio-Qualit&auml;t).");
-  }
+  page.replace("%STORAGE_TYPE%", sdCardMounted ? "MicroSD" : "Interner Flash");
   page.replace("%TOTAL_SPACE%", totalStr);
   page.replace("%FREE_SPACE%", freeStr);
   page.replace("%USAGE_PERCENT%", String(usagePercent));
@@ -715,17 +726,21 @@ void handleRoot() {
   page.replace("%VOLUME%", String(currentVolume));
   page.replace("%MIC_GAIN%", String(micGain));
   page.replace("%GREETING_STATUS%", (storageFS->exists("/greeting.wav") || LittleFS.exists("/greeting.wav")) ? "Eigene Ansage (.wav)" : "Standard-Ansage (integriert)");
-  page.replace("%REC_COUNT%", String(getRecordCount()));
-  page.replace("%RECORDINGS_TABLE%", buildRecordingsTable());
-  page.replace("%SSID%", wifiSSID);
-  page.replace("%PASS%", wifiPass);
-  page.replace("%WEBHOOK%", webhookURL);
+  int recordCount = 0;
+  {
+    String recordings = buildRecordingList(recordCount);
+    page.replace("%RECORDINGS_TABLE%", recordings);
+  }
+  page.replace("%REC_COUNT%", String(recordCount));
+  page.replace("%SSID%", escapeHtml(wifiSSID));
+  page.replace("%PASS%", escapeHtml(wifiPass));
+  page.replace("%WEBHOOK%", escapeHtml(webhookURL));
   page.replace("%MIN_SEC%", String(minRecordSec));
   page.replace("%MAX_SEC%", String(maxRecordSec));
   page.replace("%RING_CHECKED%", ringActive ? "checked" : "");
   page.replace("%RING_INTERVAL%", String(ringIntervalMin));
-  page.replace("%EASTER1_STATUS%", (storageFS->exists("/easter_1.wav") || LittleFS.exists("/easter_1.wav")) ? "<span class='badge'>Eigene WAV aktiv</span>" : "<span class='badge' style='background:#7f8c8d'>Standard aktiv</span>");
-  page.replace("%EASTER7_STATUS%", (storageFS->exists("/easter_7.wav") || LittleFS.exists("/easter_7.wav")) ? "<span class='badge'>Eigene WAV aktiv</span>" : "<span class='badge' style='background:#7f8c8d'>Standard aktiv</span>");
+  page.replace("%EASTER1_STATUS%", (storageFS->exists("/easter_1.wav") || LittleFS.exists("/easter_1.wav")) ? "<span class='badge'>Eigene WAV aktiv</span>" : "<span class='badge'>Standard aktiv</span>");
+  page.replace("%EASTER7_STATUS%", (storageFS->exists("/easter_7.wav") || LittleFS.exists("/easter_7.wav")) ? "<span class='badge'>Eigene WAV aktiv</span>" : "<span class='badge'>Standard aktiv</span>");
   page.replace("%CODE_RING%", codeRingToggle);
   page.replace("%CODE_ADMIN%", codeAdminPin);
   page.replace("%CODE_E1%", codeEaster1);

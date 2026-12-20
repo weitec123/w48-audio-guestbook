@@ -8,283 +8,365 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Audio Guestbook W48</title>
   <style>
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #f4f6f9; color: #333; margin: 0; padding: 20px; }
-    .container { max-width: 800px; margin: 0 auto; }
-    h1 { color: #1a1a2e; margin-bottom: 5px; }
-    .subtitle { color: #666; margin-bottom: 25px; }
-    .card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
-    .card h2 { margin-top: 0; font-size: 1.25rem; border-bottom: 2px solid #eef0f4; padding-bottom: 10px; color: #2c3e50; }
-    .btn { background: #007bff; color: white; border: none; padding: 10px 18px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; font-size: 14px; }
-    .btn:hover { background: #0056b3; }
-    .btn-danger { background: #dc3545; }
-    .btn-danger:hover { background: #a71d2a; }
-    .btn-success { background: #28a745; }
-    .btn-success:hover { background: #1e7e34; }
-    .btn-sm { padding: 5px 10px; font-size: 12px; }
-    .slider-box { display: flex; align-items: center; gap: 15px; margin: 15px 0; }
-    input[type=range] { flex: 1; accent-color: #007bff; }
-    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #eef0f4; }
-    th { background: #fafbfc; color: #555; }
-    .empty-state { text-align: center; color: #888; padding: 30px 0; }
-    .form-group { margin-bottom: 15px; }
-    label { display: block; margin-bottom: 5px; font-weight: 500; font-size: 14px; }
-    input[type=text], input[type=password], input[type=number] { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
-    .badge { background: #e3f2fd; color: #0d47a1; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
-    .badge-pill { border-radius: 50px; padding: 2px 10px; }
-    .progress-bar { background: #e9ecef; border-radius: 8px; height: 16px; overflow: hidden; margin: 10px 0; }
-    .progress-fill { background: #28a745; height: 100%; width: %USAGE_PERCENT%%; transition: width 0.3s; }
-    .switch-label { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 15px; font-weight: 600; }
-    .switch-label input { width: 20px; height: 20px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
-    .accordion { padding: 0; }
-    .accordion summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 19px 20px; font-size: 1.15rem; font-weight: 650; color: #2c3e50; cursor: pointer; list-style: none; }
-    .accordion summary::-webkit-details-marker { display: none; }
-    .accordion summary::after { content: "▾"; color: #667085; font-size: 1.25rem; }
-    .accordion[open] summary::after { content: "▴"; }
-    .accordion[open] summary { border-bottom: 1px solid #eef0f4; }
-    .accordion-body { padding: 0 20px 20px; }
-    .accordion-body h3 { margin: 20px 0 10px; font-size: 1rem; color: #2c3e50; }
-    .section-divider { border: 0; border-top: 1px solid #eef0f4; margin: 24px 0; }
-    .hint, .save-status { color: #666; font-size: 13px; }
-    .save-status { min-height: 1.2em; margin-top: 6px; }
-    .recordings-scroll { max-height: 420px; overflow: auto; }
-    .table-scroll { overflow-x: auto; }
-    @media (max-width: 600px) {
-      body { padding: 10px; }
-      .card { padding: 14px; }
-      .accordion { padding: 0; }
-      .grid-2 { grid-template-columns: 1fr; }
-      .accordion-body { padding: 0 14px 14px; }
+    :root {
+      color-scheme: light;
+      --bg: #f3f6f7; --surface: #fff; --ink: #203341; --muted: #647783;
+      --line: #dce5e8; --accent: #12786b; --accent-soft: #e7f4f1;
+      --danger: #a63b3b; --danger-soft: #fcecec;
+    }
+    * { box-sizing: border-box; }
+    body { font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); margin: 0; }
+    button, input { font: inherit; }
+    button, summary { cursor: pointer; }
+    a { color: inherit; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 22px; line-height: 1.15; letter-spacing: -.5px; }
+    h1 span { color: var(--muted); font-weight: 500; font-size: 16px; }
+    h2 { font-size: 17px; line-height: 1.3; letter-spacing: -.2px; }
+    h3 { font-size: 14px; margin: 0 0 10px; }
+    small, .muted, .hint { color: var(--muted); font-size: 12px; }
+    .container { max-width: 1080px; padding: 22px; margin: 0 auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-mark { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--accent); color: #fff; font: 27px/1 Georgia, serif; }
+    .subtitle { color: var(--muted); font-size: 12px; margin-top: 3px; }
+    .online { color: var(--accent); font-weight: 650; font-size: 12px; white-space: nowrap; }
+    .online::before { content: ""; display: inline-block; vertical-align: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .stat, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+    .stat { display: flex; flex-direction: column; justify-content: space-between; gap: 5px; padding: 15px 16px; }
+    .stat-label { text-transform: uppercase; letter-spacing: .55px; font-size: 10px; color: var(--muted); font-weight: 650; }
+    .stat strong { font-size: 25px; letter-spacing: -.8px; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .stat .stat-text { font-size: 16px; letter-spacing: -.2px; }
+    .progress-bar { height: 5px; background: #e8eeee; border-radius: 4px; overflow: hidden; }
+    .progress-fill { height: 100%; background: var(--accent); width: %USAGE_PERCENT%%; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+    .side { display: grid; gap: 14px; min-width: 0; }
+    .card { padding: 17px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .card-head p { margin-top: 3px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; border: 1px solid var(--line); border-radius: 7px; background: #f6f8f9; color: var(--ink); padding: 7px 12px; font-size: 12px; font-weight: 650; text-decoration: none; text-align: center; }
+    .btn:hover { background: #e9f0f1; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #0e6258; }
+    .btn-danger { color: var(--danger); background: var(--danger-soft); border-color: #efcaca; }
+    .btn-danger:hover { background: #f6dad9; }
+    .btn-sm { min-height: 32px; padding: 5px 10px; }
+    .btn[disabled] { opacity: .6; cursor: default; }
+    .text-button { color: var(--muted); background: transparent; padding: 4px 0; border: 0; font-size: 12px; font-weight: 600; text-align: left; }
+    .text-button:hover { text-decoration: underline; }
+    .text-button.danger { color: var(--danger); }
+    .recordings-scroll { max-height: 530px; overflow-y: auto; scrollbar-width: thin; }
+    .record-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) 48px auto; align-items: center; gap: 11px; border-top: 1px solid var(--line); padding: 10px 0; }
+    .record-row:first-child { border-top: 0; }
+    .record-row.active { background: var(--accent-soft); }
+    .record-name { min-width: 0; }
+    .record-name strong { display: block; font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .record-name small { display: block; margin-top: 2px; }
+    .record-duration { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; white-space: nowrap; text-align: right; }
+    .record-actions { display: flex; gap: 4px; }
+    .icon-button { display: grid; place-items: center; border: 0; border-radius: 5px; width: 34px; height: 34px; color: var(--muted); background: transparent; font-size: 19px; text-decoration: none; }
+    .icon-button:hover { background: #eef2f3; color: var(--ink); }
+    .icon-button.delete:hover { background: var(--danger-soft); color: var(--danger); }
+    .play-button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid #cfe5df; background: var(--accent-soft); color: var(--accent); font-size: 13px; padding: 0; }
+    .play-button:hover { background: #d4eee7; }
+    .player { padding: 10px 12px; margin-bottom: 10px; background: var(--accent-soft); border: 1px solid #cfe5df; border-radius: 8px; }
+    .player-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 650; }
+    .player audio { width: 100%; height: 36px; margin-top: 7px; display: block; }
+    [hidden] { display: none !important; }
+    .card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 7px; }
+    .file-box { display: flex; align-items: center; gap: 10px; border-radius: 8px; border: 1px solid #dfece8; background: var(--accent-soft); padding: 12px; margin-bottom: 10px; }
+    .file-mark { display: grid; place-items: center; width: 30px; height: 34px; flex: none; border: 1px solid #c4e0d9; border-radius: 5px; color: var(--accent); background: #fff; font-size: 20px; }
+    .file-box strong { font-size: 13px; display: block; overflow-wrap: anywhere; }
+    .file-box small { display: block; margin-top: 2px; }
+    .greeting-test { margin: 0 0 10px; }
+    .upload { display: grid; gap: 7px; }
+    input[type=file] { max-width: 100%; font-size: 12px; }
+    input[type=file]::file-selector-button { border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; background: #f6f8f9; color: var(--ink); margin-right: 7px; cursor: pointer; }
+    .upload input { width: 100%; }
+    .upload .btn { justify-self: start; }
+    .greeting-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .greeting-foot p { margin-top: 5px; }
+    .settings { padding-top: 15px; padding-bottom: 5px; }
+    .settings h2 { margin-bottom: 9px; }
+    .accordion { border-bottom: 1px solid var(--line); }
+    .accordion:last-child { border-bottom: 0; }
+    .accordion summary { display: flex; list-style: none; align-items: center; gap: 10px; padding: 12px 0; font-weight: 650; font-size: 13px; }
+    summary::-webkit-details-marker { display: none; }
+    .accordion summary span { min-width: 0; flex: 1; }
+    .accordion summary small { display: block; font-weight: 400; margin-top: 1px; }
+    .accordion summary::after { content: "⌄"; font-size: 19px; line-height: 1; color: var(--muted); }
+    .accordion[open] summary::after { content: "⌃"; }
+    .accordion-body { padding: 5px 0 15px; }
+    .accordion-body h3:not(:first-child) { margin-top: 15px; }
+    .section-divider { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
+    .form-group { margin-bottom: 13px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+    input[type=text], input[type=password], input[type=number] { width: 100%; min-width: 0; background: #fbfcfc; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); padding: 8px 9px; }
+    input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
+    input[type=checkbox] { accent-color: var(--accent); }
+    .slider-box { display: flex; align-items: center; gap: 9px; margin: 9px 0 5px; }
+    .slider-box span { min-width: 42px; text-align: right; font-size: 13px; font-weight: 650; }
+    .save-status { min-height: 1.3em; margin-top: 5px; color: var(--accent); font-size: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .switch-label { display: flex; align-items: center; gap: 8px; }
+    .code-list { display: grid; gap: 6px; margin: 12px 0; }
+    .code-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 8px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+    .code-row label { margin: 0; }
+    .code-row input { text-align: center; font-weight: 650; }
+    .code-row small { display: block; }
+    .badge { display: inline-block; font-size: 10px; padding: 2px 6px; border-radius: 5px; color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+    .note { background: #f4f7f8; padding: 9px; border-radius: 6px; color: var(--muted); font-size: 11px; margin-bottom: 10px; }
+    .egg-upload { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+    .egg-upload strong { font-size: 13px; }
+    .empty-state { color: var(--muted); text-align: center; padding: 26px 8px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @media (max-width: 720px) {
+      .container { padding: 13px; }
+      .layout { grid-template-columns: 1fr; }
+      .stats { gap: 7px; }
+      .stat { padding: 10px; }
+      .stat strong { font-size: 19px; }
+      .stat .stat-text { font-size: 13px; }
+      h1 { font-size: 19px; }
+      h1 span { display: block; font-size: 12px; margin-top: 2px; }
+      .brand-mark { width: 40px; height: 40px; }
+      .card { padding: 13px; }
+      .recordings-scroll { max-height: 440px; }
+      .record-row { gap: 7px; grid-template-columns: 36px minmax(0, 1fr) 42px auto; }
     }
   </style>
 </head>
 <body>
 <div class="container">
-  <h1>☎️ Audio Guestbook W48</h1>
-  <div class="subtitle">Event-Verwaltung &amp; Konfiguration</div>
+  <header class="header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">☎</span>
+      <div><h1>W48 <span>Audio Guestbook</span></h1><p class="subtitle">Event-Verwaltung</p></div>
+    </div>
+    <span class="online">Verbunden</span>
+  </header>
 
-  <!-- Speicherplatz Info -->
-  <div class="card">
-    <h2>💾 Speicherplatz</h2>
-    <div style="display:flex; justify-content:space-between; font-weight:600; font-size:14px;">
-      <span>%FREE_SPACE% frei von %TOTAL_SPACE%</span>
-      <span class="badge">%REMAINING_TIME%</span>
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-label">Nachrichten</span>
+      <strong id="recCount">%REC_COUNT%</strong>
+      <small>gespeichert</small>
     </div>
-    <div class="progress-bar">
-      <div class="progress-fill"></div>
+    <div class="stat" title="%FREE_SPACE% frei von %TOTAL_SPACE%">
+      <span class="stat-label">Speicher frei</span>
+      <strong>%FREE_SPACE%</strong>
+      <div class="progress-bar" role="progressbar" aria-valuenow="%USAGE_PERCENT%" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill"></div></div>
+      <small>%STORAGE_TYPE% &middot; %REMAINING_TIME%</small>
     </div>
-    <small style="color: #666;">Aktueller Speicher: Interner Flash (LittleFS).</small>
+    <div class="stat">
+      <span class="stat-label">Begrüßung</span>
+      <strong class="stat-text">%GREETING_STATUS%</strong>
+      <small>Audio am Hörer</small>
+    </div>
   </div>
 
-  <!-- Begruessung -->
-  <div class="card">
-    <h2>🎙️ Begr&uuml;&szlig;ungsansage</h2>
-    <p>Aktuelle Ansage: <span class="badge">%GREETING_STATUS%</span></p>
-    <div style="display:flex; gap:10px; align-items:center; flex-wrap: wrap;">
-      <button class="btn btn-success" onclick="playTest()">▶️ Ansage am H&ouml;rer abspielen</button>
-      <form id="greetingUpload" action="/upload_greeting" method="POST" enctype="multipart/form-data" style="display:inline-flex; flex-wrap:wrap; gap:10px; align-items:center;">
-        <input type="file" id="greetingFile" accept=".wav,.opus,.ogg,audio/ogg,audio/opus,audio/wav" aria-label="Ansage als WAV oder WhatsApp-Opus" required>
-        <button type="submit" class="btn">Ansage hochladen</button>
-      </form>
-      <form id="greetingReset" action="/reset_audio" method="POST"
-            onsubmit="return confirm('Eigene Ansage löschen und die Standardansage wiederherstellen? Die Gästenachrichten bleiben erhalten.')">
-        <input type="hidden" name="type" value="greeting">
-        <button type="submit" class="btn btn-sm btn-danger">Standardansage wiederherstellen</button>
-      </form>
-    </div>
-    <p id="greetingInfo" role="status">WAV oder WhatsApp (.opus, .ogg). Die Umwandlung erfolgt lokal im Browser.</p>
-  </div>
-
-  <!-- Aufnahmen -->
-  <div class="card">
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-      <h2 style="margin-bottom:0; border-bottom:none; padding-bottom:0;">📂 Aufgenommene Nachrichten (<span id="recCount">%REC_COUNT%</span>)</h2>
-      <div style="display:flex; gap: 8px;">
-        <a href="/download_all" class="btn btn-success">📦 Alle als ZIP herunterladen</a>
-        <button class="btn btn-danger" onclick="clearAll()">🗑️ Event zur&uuml;cksetzen</button>
+  <div class="layout">
+    <main class="card">
+      <div class="card-head">
+        <div><h2>Nachrichten</h2><p class="muted">Aufnahmen vom Gästetelefon</p></div>
+        <a id="zipDownload" href="/download_all" class="btn btn-primary">↓ Alle als ZIP</a>
       </div>
-    </div>
-    <div id="recordingsList" class="recordings-scroll">%RECORDINGS_TABLE%</div>
-  </div>
-
-  <details class="card accordion" id="audioSettings">
-    <summary>🔊 Audioeinstellungen</summary>
-    <div class="accordion-body">
-      <h3>H&ouml;rer-Lautst&auml;rke</h3>
-    <div class="slider-box">
-      <input type="range" id="volRange" min="10" max="100" value="%VOLUME%" oninput="updateVolLabel(this.value)" onchange="saveVolume(this.value)">
-      <span id="volVal" style="font-weight:bold; min-width: 45px;">%VOLUME% %</span>
-    </div>
-    <small style="color: #666;">Wiedergabe am H&ouml;rer. Die Einstellung wird bei aufgelegtem H&ouml;rer gespeichert.</small>
-    <div class="save-status" id="volStatus" role="status" aria-live="polite"></div>
-
-      <h3>Mikrofon-Aufnahmelautst&auml;rke</h3>
-    <div class="slider-box">
-      <input type="range" id="micRange" min="2" max="25" value="%MIC_GAIN%" oninput="updateMicLabel(this.value)" onchange="saveMicGain(this.value)">
-      <span id="micVal" style="font-weight:bold; min-width: 45px;">%MIC_GAIN% x</span>
-    </div>
-    <small style="color: #666;">Empfindlichkeit des Mikrofons (niedriger = weniger Hintergrundrauschen, h&ouml;her = lauter).</small>
-
-    </div>
-  </details>
-
-  <details class="card accordion" id="specialSettings">
-    <summary>⚙️ Sonderfunktionen &amp; Event-Optionen</summary>
-    <div class="accordion-body">
-      <h3>Aufnahmedauer &amp; Zufallsbimmeln</h3>
-    <form action="/save_event_options" method="POST">
-      <div class="grid-2">
-        <div class="form-group">
-          <label>Minimale Aufnahmedauer (Sekunden):</label>
-          <input type="number" name="min_sec" value="%MIN_SEC%" min="1" max="10">
-          <small style="color:#666;">K&uuml;rzere Versuche werden automatisch verworfen.</small>
-        </div>
-        <div class="form-group">
-          <label>Maximale Aufnahmedauer (Sekunden):</label>
-          <input type="number" name="max_sec" value="%MAX_SEC%" min="30" max="600">
-          <small style="color:#666;">Stoppt automatisch mit Besetztzeichen.</small>
-        </div>
+      <div class="player" id="playerPanel" hidden>
+        <div class="player-head"><span id="playerName"></span><button type="button" class="text-button" id="closePlayer">Schließen ×</button></div>
+        <audio id="recordPlayer" controls preload="none"></audio>
+        <small id="playerStatus" role="status"></small>
       </div>
+      <div id="recordingsList" class="recordings-scroll">%RECORDINGS_TABLE%</div>
+      <div class="card-foot">
+        <span class="muted">WAV &middot; 16 kHz PCM</span>
+        <button type="button" class="text-button danger" onclick="clearAll()">Event zurücksetzen</button>
+      </div>
+    </main>
 
-      <hr style="border:0; border-top:1px solid #eee; margin:15px 0;">
+    <aside class="side" aria-label="Ansage und Einstellungen">
+      <section class="card">
+        <div class="card-head"><h2>Begrüßungsansage</h2><span class="badge">Aktiv</span></div>
+        <div class="file-box">
+          <span class="file-mark" aria-hidden="true">♪</span>
+          <div><strong>%GREETING_STATUS%</strong><small>Wiedergabe am Hörer</small></div>
+        </div>
+        <button type="button" class="btn greeting-test" onclick="playTest()">▶ Am Hörer testen</button>
+        <form class="upload" id="greetingUpload" action="/upload_greeting" method="POST" enctype="multipart/form-data">
+          <label for="greetingFile">Neue Ansage (WAV oder Opus)</label>
+          <input type="file" id="greetingFile" accept=".wav,.opus,.ogg,audio/ogg,audio/opus,audio/wav" required>
+          <button type="submit" class="btn">Ansage hochladen</button>
+        </form>
+        <div class="greeting-foot">
+          <form id="greetingReset" action="/reset_audio" method="POST" onsubmit="return confirm('Eigene Ansage löschen und die Standardansage wiederherstellen? Die Gästenachrichten bleiben erhalten.')">
+            <input type="hidden" name="type" value="greeting">
+            <button type="submit" class="text-button">Standardansage wiederherstellen</button>
+          </form>
+          <p id="greetingInfo" class="muted" role="status">Die Umwandlung erfolgt lokal im Browser.</p>
+        </div>
+      </section>
 
-      <div class="form-group">
-        <label class="switch-label">
-          <input type="checkbox" name="ring_active" value="1" %RING_CHECKED%>
-          🔔 Zuf&auml;lliges Bimmeln aktivieren (G&auml;ste anlocken) &ndash; <em>auch per Code %CODE_RING% schaltbar</em>
-        </label>
-        <div style="margin-top:10px;" class="grid-2">
-          <div>
-            <label>Alle wie viele Minuten klingeln?</label>
-            <input type="number" name="ring_interval" value="%RING_INTERVAL%" min="5" max="120">
+      <section class="card settings">
+        <h2>Einstellungen</h2>
+        <details class="accordion" id="audioSettings">
+          <summary><span>Audioeinstellungen<small>Hörer &amp; Mikrofon</small></span></summary>
+          <div class="accordion-body">
+            <label for="volRange">Hörer-Lautstärke</label>
+            <div class="slider-box">
+              <input type="range" id="volRange" min="10" max="100" value="%VOLUME%" oninput="updateVolLabel(this.value)" onchange="saveVolume(this.value)">
+              <span id="volVal">%VOLUME% %</span>
+            </div>
+            <small>Bei aufgelegtem Hörer einstellen.</small>
+            <div class="save-status" id="volStatus" role="status"></div>
+            <label for="micRange">Mikrofon-Verstärkung</label>
+            <div class="slider-box">
+              <input type="range" id="micRange" min="2" max="25" value="%MIC_GAIN%" oninput="updateMicLabel(this.value)" onchange="saveMicGain(this.value)">
+              <span id="micVal">%MIC_GAIN% x</span>
+            </div>
+            <small>Niedriger = weniger Hintergrundrauschen.</small>
           </div>
-        </div>
-      </div>
-      <button type="submit" class="btn">Optionen speichern</button>
-    </form>
+        </details>
 
-      <hr class="section-divider">
-      <h3>W&auml;hlscheiben-Codes &amp; Easter Eggs</h3>
-    <div style="background:#eef6ff; border-left:4px solid #3498db; padding:10px 14px; margin-bottom:15px; border-radius:4px; font-size:13px; line-height:1.4;">
-      <strong>💡 Toleranz-Raster f&uuml;r historische W48-W&auml;hlscheiben:</strong><br>
-      Um Fehlw&auml;hlungen durch gealterte Mechanik zu reduzieren, werden die Impulse auf <strong>1, 5 und 9</strong> abgebildet:<br>
-      &bull; <strong>1</strong> (1&ndash;3 Impulse) &nbsp;|&nbsp; &bull; <strong>5</strong> (4&ndash;6 Impulse) &nbsp;|&nbsp; &bull; <strong>9</strong> (7&ndash;11 Impulse)<br>
-      Damit funktionieren auch mehrstellige PINs wie <code>199</code>, <code>599</code>, <code>999</code> oder <code>9999</code> mit dem Toleranz-Raster.
-    </div>
-    <p class="hint">Letzte Aufnahme: wei&szlig;en Knopf am Telefon dr&uuml;cken.</p>
-    <form action="/save_codes" method="POST">
-      <div class="table-scroll"><table>
-        <thead>
-          <tr><th>Funktion</th><th>Code (nur 1, 5, 9)</th><th>Status / Datei</th><th>Aktion</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Easter Egg 1 anh&ouml;ren (Witz)</strong></td>
-            <td><input type="text" name="code_e1" value="%CODE_E1%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
-            <td>%EASTER1_STATUS%</td>
-            <td><em>Am H&ouml;rer w&auml;hlen</em></td>
-          </tr>
-          <tr>
-            <td><strong>Easter Egg 2 anh&ouml;ren (St&auml;ndchen)</strong></td>
-            <td><input type="text" name="code_e2" value="%CODE_E2%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
-            <td>%EASTER7_STATUS%</td>
-            <td><em>Am H&ouml;rer w&auml;hlen</em></td>
-          </tr>
-          <tr>
-            <td><strong>Neue Ansage aufsprechen (Admin PIN)</strong></td>
-            <td><input type="text" name="code_admin" value="%CODE_ADMIN%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
-            <td><span class="badge">Aufnahme</span></td>
-            <td><em>Am H&ouml;rer w&auml;hlen &amp; sprechen</em></td>
-          </tr>
-          <tr>
-            <td><strong>Easter Egg 1 NEU aufnehmen (Witz)</strong></td>
-            <td><input type="text" name="code_rec_e1" value="%CODE_REC_E1%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
-            <td><span class="badge">Aufnahme</span></td>
-            <td><em>W&auml;hlen, nach Beep sprechen</em></td>
-          </tr>
-          <tr>
-            <td><strong>Easter Egg 2 NEU aufnehmen (St&auml;ndchen)</strong></td>
-            <td><input type="text" name="code_rec_e2" value="%CODE_REC_E2%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
-            <td><span class="badge">Aufnahme</span></td>
-            <td><em>W&auml;hlen, nach Beep sprechen</em></td>
-          </tr>
-          <tr>
-            <td><strong>Zufalls-Bimmeln Umschalten (An/Aus)</strong></td>
-            <td><input type="text" name="code_ring" value="%CODE_RING%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
-            <td><span class="badge">Quittungston</span></td>
-            <td><em>Am H&ouml;rer w&auml;hlen</em></td>
-          </tr>
-        </tbody>
-      </table></div>
-      <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center;">
-        <button type="submit" class="btn">💾 Codes speichern</button>
-        <span class="hint">Ausschlie&szlig;lich Kombinationen aus 1, 5 und 9 erlaubt (z. B. 1, 5, 9, 199, 599, 999, 9999).</span>
-      </div>
-    </form>
+        <details class="accordion" id="specialSettings">
+          <summary><span>Sonderfunktionen &amp; Event<small>Bimmeln, Codes, Aufnahmedauer</small></span></summary>
+          <div class="accordion-body">
+            <h3>Aufnahmedauer &amp; Zufallsbimmeln</h3>
+            <form action="/save_event_options" method="POST">
+              <div class="grid-2">
+                <div class="form-group"><label for="min_sec">Min. Dauer (Sek.)</label><input id="min_sec" type="number" name="min_sec" value="%MIN_SEC%" min="1" max="10"><small>Kürzere Aufnahmen verwerfen.</small></div>
+                <div class="form-group"><label for="max_sec">Max. Dauer (Sek.)</label><input id="max_sec" type="number" name="max_sec" value="%MAX_SEC%" min="30" max="600"><small>Endet mit Besetztzeichen.</small></div>
+              </div>
+              <div class="form-group">
+                <label class="switch-label"><input type="checkbox" name="ring_active" value="1" %RING_CHECKED%> Zufallsbimmeln aktivieren</label>
+                <small>Auch über Code %CODE_RING% schaltbar.</small>
+              </div>
+              <div class="form-group"><label for="ring_interval">Klingeln alle (Minuten)</label><input id="ring_interval" type="number" name="ring_interval" value="%RING_INTERVAL%" min="5" max="120"></div>
+              <button type="submit" class="btn">Optionen speichern</button>
+            </form>
+            <hr class="section-divider">
+            <h3>Wählscheiben-Codes</h3>
+            <p class="note">Nur 1, 5 und 9 verwenden. Die letzte Nachricht wird mit dem weißen Knopf abgespielt.</p>
+            <form action="/save_codes" method="POST">
+              <div class="code-list">
+                <div class="code-row"><label for="code_e1">Witz anhören<small>%EASTER1_STATUS%</small></label><input id="code_e1" type="text" name="code_e1" value="%CODE_E1%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+                <div class="code-row"><label for="code_e2">Ständchen anhören<small>%EASTER7_STATUS%</small></label><input id="code_e2" type="text" name="code_e2" value="%CODE_E2%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+                <div class="code-row"><label for="code_admin">Neue Ansage aufsprechen</label><input id="code_admin" type="text" name="code_admin" value="%CODE_ADMIN%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+                <div class="code-row"><label for="code_rec_e1">Witz neu aufnehmen</label><input id="code_rec_e1" type="text" name="code_rec_e1" value="%CODE_REC_E1%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+                <div class="code-row"><label for="code_rec_e2">Ständchen neu aufnehmen</label><input id="code_rec_e2" type="text" name="code_rec_e2" value="%CODE_REC_E2%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+                <div class="code-row"><label for="code_ring">Zufallsbimmeln umschalten</label><input id="code_ring" type="text" name="code_ring" value="%CODE_RING%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+              </div>
+              <button type="submit" class="btn">Codes speichern</button>
+            </form>
+            <hr class="section-divider">
+            <h3>Easter Eggs</h3>
+            <div class="egg-upload">
+              <strong>Witz</strong>
+              <button type="button" class="btn btn-sm" onclick="playTestAudio('e1')">▶ Am Hörer testen</button>
+              <form class="upload" action="/upload_easter1" method="POST" enctype="multipart/form-data">
+                <input type="file" name="e1" accept=".wav" aria-label="Witz als WAV" required><button type="submit" class="btn btn-sm">Upload</button>
+              </form>
+              <form action="/reset_audio" method="POST" onsubmit="return confirm('Witz wirklich auf Standard zurücksetzen?')">
+                <input type="hidden" name="type" value="easter1"><button type="submit" class="text-button">Standard wiederherstellen</button>
+              </form>
+            </div>
+            <div class="egg-upload">
+              <strong>Ständchen</strong>
+              <button type="button" class="btn btn-sm" onclick="playTestAudio('e2')">▶ Am Hörer testen</button>
+              <form class="upload" action="/upload_easter7" method="POST" enctype="multipart/form-data">
+                <input type="file" name="e7" accept=".wav" aria-label="Ständchen als WAV" required><button type="submit" class="btn btn-sm">Upload</button>
+              </form>
+              <form action="/reset_audio" method="POST" onsubmit="return confirm('Ständchen wirklich auf Standard zurücksetzen?')">
+                <input type="hidden" name="type" value="easter7"><button type="submit" class="text-button">Standard wiederherstellen</button>
+              </form>
+            </div>
+          </div>
+        </details>
 
-    <div style="margin-top:15px; padding-top:12px; border-top:1px solid #eee; display:flex; flex-direction:column; gap:10px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <div style="display:inline-flex; align-items:center; gap:8px;">
-          <span style="font-size:12px; font-weight:bold;">Witz (Easter 1):</span>
-          <button class="btn btn-sm" onclick="playTestAudio('e1')">▶️ Am H&ouml;rer abspielen</button>
-        </div>
-        <form action="/upload_easter1" method="POST" enctype="multipart/form-data" style="display:inline-flex; align-items:center; gap:8px;">
-          <input type="file" name="e1" accept=".wav" required style="width:160px; font-size:12px;">
-          <button type="submit" class="btn btn-sm">Upload</button>
-        </form>
-        <form action="/reset_audio" method="POST" style="display:inline;">
-          <input type="hidden" name="type" value="easter1">
-          <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('Witz wirklich auf Standard zurücksetzen?')">Standard wiederherstellen</button>
-        </form>
-      </div>
-
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <div style="display:inline-flex; align-items:center; gap:8px;">
-          <span style="font-size:12px; font-weight:bold;">St&auml;ndchen (Easter 2):</span>
-          <button class="btn btn-sm" onclick="playTestAudio('e2')">▶️ Am H&ouml;rer abspielen</button>
-        </div>
-        <form action="/upload_easter7" method="POST" enctype="multipart/form-data" style="display:inline-flex; align-items:center; gap:8px;">
-          <input type="file" name="e7" accept=".wav" required style="width:160px; font-size:12px;">
-          <button type="submit" class="btn btn-sm">Upload</button>
-        </form>
-        <form action="/reset_audio" method="POST" style="display:inline;">
-          <input type="hidden" name="type" value="easter7">
-          <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('Ständchen wirklich auf Standard zurücksetzen?')">Standard wiederherstellen</button>
-        </form>
-      </div>
-    </div>
-
-    </div>
-  </details>
-
-  <details class="card accordion" id="networkSettings">
-    <summary>🌐 WLAN &amp; Server</summary>
-    <div class="accordion-body">
-    <form action="/save_settings" method="POST">
-      <div class="form-group">
-        <label>Heim-WLAN (SSID):</label>
-        <input type="text" name="ssid" value="%SSID%">
-      </div>
-      <div class="form-group">
-        <label>WLAN Passwort:</label>
-        <input type="password" name="pass" value="%PASS%">
-      </div>
-      <div class="form-group">
-        <label>Foto4box API / Webhook URL (optional):</label>
-        <input type="text" name="webhook" value="%WEBHOOK%" placeholder="https://api.foto4box.de/upload/...">
-      </div>
-      <button type="submit" class="btn">Speichern &amp; Verbinden</button>
-    </form>
-
-    </div>
-  </details>
-
-
+        <details class="accordion" id="networkSettings">
+          <summary><span>WLAN &amp; Server<small>Netzwerk-Konfiguration</small></span></summary>
+          <div class="accordion-body">
+            <form action="/save_settings" method="POST">
+              <div class="form-group"><label for="ssid">Heim-WLAN (SSID)</label><input id="ssid" type="text" name="ssid" value="%SSID%"></div>
+              <div class="form-group"><label for="pass">WLAN Passwort</label><input id="pass" type="password" name="pass" value="%PASS%"></div>
+              <div class="form-group"><label for="webhook">Foto4box API / Webhook URL (optional)</label><input id="webhook" type="text" name="webhook" value="%WEBHOOK%" placeholder="https://api.foto4box.de/upload/..."></div>
+              <button type="submit" class="btn">Speichern &amp; Verbinden</button>
+            </form>
+          </div>
+        </details>
+      </section>
+    </aside>
+  </div>
 </div>
 
 <script>
+const recordList = document.getElementById('recordingsList');
+const recordPlayer = document.getElementById('recordPlayer');
+const playerPanel = document.getElementById('playerPanel');
+const playerStatus = document.getElementById('playerStatus');
+let activeRow = null;
+
+// Sort in the browser, without another directory scan or request on the ESP.
+Array.from(recordList.querySelectorAll('.record-row'))
+  .sort((a,b) => b.dataset.file.localeCompare(a.dataset.file, undefined, {numeric:true}))
+  .forEach(row => recordList.appendChild(row));
+
+function updatePlayButton() {
+  if (!activeRow) return;
+  const button = activeRow.querySelector('.play-button');
+  const playing = !recordPlayer.paused && !recordPlayer.ended;
+  button.textContent = playing ? 'Ⅱ' : '▶';
+  button.setAttribute('aria-label', playing ? 'Pausieren' : 'Anhören');
+}
+function stopPreview() {
+  recordPlayer.pause();
+  recordPlayer.removeAttribute('src');
+  recordPlayer.load();
+  if (activeRow) {
+    activeRow.classList.remove('active');
+    activeRow.querySelector('.play-button').textContent = '▶';
+    activeRow.querySelector('.play-button').setAttribute('aria-label','Anhören');
+  }
+  activeRow = null;
+  playerStatus.textContent = '';
+  playerPanel.hidden = true;
+}
+function playRecording(row) {
+  if (activeRow === row && !recordPlayer.paused) {
+    recordPlayer.pause();
+    return;
+  }
+  if (activeRow !== row) {
+    stopPreview();
+    activeRow = row;
+    row.classList.add('active');
+    document.getElementById('playerName').textContent = row.dataset.file;
+    playerPanel.hidden = false;
+    recordPlayer.src = '/download?file=' + encodeURIComponent(row.dataset.file);
+  }
+  playerStatus.textContent = '';
+  recordPlayer.play().catch(() => {
+    if (activeRow === row) {
+      playerStatus.textContent = 'Wiedergabe nicht möglich. Hörer bitte aufgelegt lassen.';
+      updatePlayButton();
+    }
+  });
+}
+recordList.addEventListener('click', event => {
+  const action = event.target.closest('[data-action]');
+  const row = action && action.closest('.record-row');
+  if (!row) return;
+  if (action.dataset.action === 'play') playRecording(row);
+  if (action.dataset.action === 'delete') deleteFile(row.dataset.file);
+  if (action.dataset.action === 'download') stopPreview();
+});
+['play','pause','ended'].forEach(event => recordPlayer.addEventListener(event, updatePlayButton));
+recordPlayer.addEventListener('error', () => {
+  if (activeRow) playerStatus.textContent = 'Datei konnte nicht geladen werden.';
+  updatePlayButton();
+});
+document.getElementById('closePlayer').addEventListener('click', stopPreview);
+document.getElementById('zipDownload').addEventListener('click', stopPreview);
+
 async function greetingWav(file) {
   // Decode, downmix and resample locally, even on the phone's offline Wi-Fi.
   const rate = 16000;
@@ -322,6 +404,7 @@ async function greetingWav(file) {
 
 document.getElementById('greetingUpload').onsubmit = async function(event) {
   event.preventDefault();
+  stopPreview();
   const input = document.getElementById('greetingFile');
   const info = document.getElementById('greetingInfo');
   const file = input.files[0];
@@ -382,18 +465,22 @@ function saveMicGain(val) {
   fetch('/set_mic_gain?gain=' + val);
 }
 function playTest() {
+  stopPreview();
   fetch('/play_test');
 }
 function playTestAudio(target) {
+  stopPreview();
   fetch('/play_test?target=' + target);
 }
 function clearAll() {
   if (confirm("Wirklich ALLE Aufnahmen unwiderruflich loeschen fuer die naechste Feier?")) {
+    stopPreview();
     fetch('/clear_all', {method: 'POST'}).then(() => location.reload());
   }
 }
 function deleteFile(name) {
   if (confirm("Datei " + name + " loeschen?")) {
+    stopPreview();
     fetch('/delete_file?file=' + encodeURIComponent(name), {method: 'POST'}).then(() => location.reload());
   }
 }
