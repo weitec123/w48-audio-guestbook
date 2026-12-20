@@ -25,7 +25,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     h2 { font-size: 17px; line-height: 1.3; letter-spacing: -.2px; }
     h3 { font-size: 14px; margin: 0 0 10px; }
     small, .muted, .hint { color: var(--muted); font-size: 12px; }
-    .container { max-width: 1080px; padding: 22px; margin: 0 auto; }
+    .container { max-width: 880px; padding: 22px; margin: 0 auto; }
     .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
     .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
     .brand-mark { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--accent); color: #fff; font: 27px/1 Georgia, serif; }
@@ -40,8 +40,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .stat .stat-text { font-size: 16px; letter-spacing: -.2px; }
     .progress-bar { height: 5px; background: #e8eeee; border-radius: 4px; overflow: hidden; }
     .progress-fill { height: 100%; background: var(--accent); width: %USAGE_PERCENT%%; }
-    .layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-    .side { display: grid; gap: 14px; min-width: 0; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
     .card { padding: 17px; }
     .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
     .card-head p { margin-top: 3px; }
@@ -79,14 +78,16 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .file-mark { display: grid; place-items: center; width: 30px; height: 34px; flex: none; border: 1px solid #c4e0d9; border-radius: 5px; color: var(--accent); background: #fff; font-size: 20px; }
     .file-box strong { font-size: 13px; display: block; overflow-wrap: anywhere; }
     .file-box small { display: block; margin-top: 2px; }
-    .greeting-test { margin: 0 0 10px; }
+    .greeting-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; align-items: start; }
+    .greeting-test { margin: 0; }
+    .btn-restore { color: var(--accent); background: #fff; border-color: var(--accent); }
+    .btn-restore:hover { background: var(--accent-soft); }
     .upload { display: grid; gap: 7px; }
     input[type=file] { max-width: 100%; font-size: 12px; }
     input[type=file]::file-selector-button { border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; background: #f6f8f9; color: var(--ink); margin-right: 7px; cursor: pointer; }
     .upload input { width: 100%; }
     .upload .btn { justify-self: start; }
-    .greeting-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-    .greeting-foot p { margin-top: 5px; }
+    .greeting-foot { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
     .settings { padding-top: 15px; padding-bottom: 5px; }
     .settings h2 { margin-bottom: 9px; }
     .accordion { border-bottom: 1px solid var(--line); }
@@ -123,7 +124,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     @media (max-width: 720px) {
       .container { padding: 13px; }
-      .layout { grid-template-columns: 1fr; }
+      .greeting-grid { grid-template-columns: 1fr; gap: 12px; }
       .stats { gap: 7px; }
       .stat { padding: 10px; }
       .stat strong { font-size: 19px; }
@@ -167,6 +168,31 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   </div>
 
   <div class="layout">
+    <section class="card">
+      <div class="card-head"><h2>Begrüßungsansage</h2><span class="badge">Aktiv</span></div>
+      <div class="greeting-grid">
+        <div>
+          <div class="file-box">
+            <span class="file-mark" aria-hidden="true">♪</span>
+            <div><strong>%GREETING_STATUS%</strong><small>Wiedergabe am Hörer</small></div>
+          </div>
+          <button type="button" class="btn greeting-test" onclick="playTest()">▶ Am Hörer testen</button>
+        </div>
+        <form class="upload" id="greetingUpload" action="/upload_greeting" method="POST" enctype="multipart/form-data">
+          <label for="greetingFile">Neue Ansage (WAV oder Opus)</label>
+          <input type="file" id="greetingFile" accept=".wav,.opus,.ogg,audio/ogg,audio/opus,audio/wav" required>
+          <button type="submit" class="btn">Ansage hochladen</button>
+        </form>
+      </div>
+      <div class="greeting-foot">
+        <form id="greetingReset" action="/reset_audio" method="POST" onsubmit="return confirm('Eigene Ansage löschen und die Standardansage wiederherstellen? Die Gästenachrichten bleiben erhalten.')">
+          <input type="hidden" name="type" value="greeting">
+          <button type="submit" class="btn btn-restore">↺ Standardansage wiederherstellen</button>
+        </form>
+        <p id="greetingInfo" class="muted" role="status">Die Umwandlung erfolgt lokal im Browser.</p>
+      </div>
+    </section>
+
     <main class="card">
       <div class="card-head">
         <div><h2>Nachrichten</h2><p class="muted">Aufnahmen vom Gästetelefon</p></div>
@@ -184,117 +210,94 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       </div>
     </main>
 
-    <aside class="side" aria-label="Ansage und Einstellungen">
-      <section class="card">
-        <div class="card-head"><h2>Begrüßungsansage</h2><span class="badge">Aktiv</span></div>
-        <div class="file-box">
-          <span class="file-mark" aria-hidden="true">♪</span>
-          <div><strong>%GREETING_STATUS%</strong><small>Wiedergabe am Hörer</small></div>
+    <section class="card settings">
+      <h2>Einstellungen</h2>
+      <details class="accordion" id="audioSettings">
+        <summary><span>Audioeinstellungen<small>Hörer &amp; Mikrofon</small></span></summary>
+        <div class="accordion-body">
+          <label for="volRange">Hörer-Lautstärke</label>
+          <div class="slider-box">
+            <input type="range" id="volRange" min="10" max="100" value="%VOLUME%" oninput="updateVolLabel(this.value)" onchange="saveVolume(this.value)">
+            <span id="volVal">%VOLUME% %</span>
+          </div>
+          <small>Bei aufgelegtem Hörer einstellen.</small>
+          <div class="save-status" id="volStatus" role="status"></div>
+          <label for="micRange">Mikrofon-Verstärkung</label>
+          <div class="slider-box">
+            <input type="range" id="micRange" min="2" max="25" value="%MIC_GAIN%" oninput="updateMicLabel(this.value)" onchange="saveMicGain(this.value)">
+            <span id="micVal">%MIC_GAIN% x</span>
+          </div>
+          <small>Niedriger = weniger Hintergrundrauschen.</small>
         </div>
-        <button type="button" class="btn greeting-test" onclick="playTest()">▶ Am Hörer testen</button>
-        <form class="upload" id="greetingUpload" action="/upload_greeting" method="POST" enctype="multipart/form-data">
-          <label for="greetingFile">Neue Ansage (WAV oder Opus)</label>
-          <input type="file" id="greetingFile" accept=".wav,.opus,.ogg,audio/ogg,audio/opus,audio/wav" required>
-          <button type="submit" class="btn">Ansage hochladen</button>
-        </form>
-        <div class="greeting-foot">
-          <form id="greetingReset" action="/reset_audio" method="POST" onsubmit="return confirm('Eigene Ansage löschen und die Standardansage wiederherstellen? Die Gästenachrichten bleiben erhalten.')">
-            <input type="hidden" name="type" value="greeting">
-            <button type="submit" class="text-button">Standardansage wiederherstellen</button>
+      </details>
+
+      <details class="accordion" id="specialSettings">
+        <summary><span>Sonderfunktionen &amp; Event<small>Bimmeln, Codes, Aufnahmedauer</small></span></summary>
+        <div class="accordion-body">
+          <h3>Aufnahmedauer &amp; Zufallsbimmeln</h3>
+          <form action="/save_event_options" method="POST">
+            <div class="grid-2">
+              <div class="form-group"><label for="min_sec">Min. Dauer (Sek.)</label><input id="min_sec" type="number" name="min_sec" value="%MIN_SEC%" min="1" max="10"><small>Kürzere Aufnahmen verwerfen.</small></div>
+              <div class="form-group"><label for="max_sec">Max. Dauer (Sek.)</label><input id="max_sec" type="number" name="max_sec" value="%MAX_SEC%" min="30" max="600"><small>Endet mit Besetztzeichen.</small></div>
+            </div>
+            <div class="form-group">
+              <label class="switch-label"><input type="checkbox" name="ring_active" value="1" %RING_CHECKED%> Zufallsbimmeln aktivieren</label>
+              <small>Auch über Code %CODE_RING% schaltbar.</small>
+            </div>
+            <div class="form-group"><label for="ring_interval">Klingeln alle (Minuten)</label><input id="ring_interval" type="number" name="ring_interval" value="%RING_INTERVAL%" min="5" max="120"></div>
+            <button type="submit" class="btn">Optionen speichern</button>
           </form>
-          <p id="greetingInfo" class="muted" role="status">Die Umwandlung erfolgt lokal im Browser.</p>
+          <hr class="section-divider">
+          <h3>Wählscheiben-Codes</h3>
+          <p class="note">Nur 1, 5 und 9 verwenden. Die letzte Nachricht wird mit dem weißen Knopf abgespielt.</p>
+          <form action="/save_codes" method="POST">
+            <div class="code-list">
+              <div class="code-row"><label for="code_e1">Witz anhören<small>%EASTER1_STATUS%</small></label><input id="code_e1" type="text" name="code_e1" value="%CODE_E1%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+              <div class="code-row"><label for="code_e2">Ständchen anhören<small>%EASTER7_STATUS%</small></label><input id="code_e2" type="text" name="code_e2" value="%CODE_E2%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+              <div class="code-row"><label for="code_admin">Neue Ansage aufsprechen</label><input id="code_admin" type="text" name="code_admin" value="%CODE_ADMIN%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+              <div class="code-row"><label for="code_rec_e1">Witz neu aufnehmen</label><input id="code_rec_e1" type="text" name="code_rec_e1" value="%CODE_REC_E1%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+              <div class="code-row"><label for="code_rec_e2">Ständchen neu aufnehmen</label><input id="code_rec_e2" type="text" name="code_rec_e2" value="%CODE_REC_E2%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+              <div class="code-row"><label for="code_ring">Zufallsbimmeln umschalten</label><input id="code_ring" type="text" name="code_ring" value="%CODE_RING%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
+            </div>
+            <button type="submit" class="btn">Codes speichern</button>
+          </form>
+          <hr class="section-divider">
+          <h3>Easter Eggs</h3>
+          <div class="egg-upload">
+            <strong>Witz</strong>
+            <button type="button" class="btn btn-sm" onclick="playTestAudio('e1')">▶ Am Hörer testen</button>
+            <form class="upload" action="/upload_easter1" method="POST" enctype="multipart/form-data">
+              <input type="file" name="e1" accept=".wav" aria-label="Witz als WAV" required><button type="submit" class="btn btn-sm">Upload</button>
+            </form>
+            <form action="/reset_audio" method="POST" onsubmit="return confirm('Witz wirklich auf Standard zurücksetzen?')">
+              <input type="hidden" name="type" value="easter1"><button type="submit" class="text-button">Standard wiederherstellen</button>
+            </form>
+          </div>
+          <div class="egg-upload">
+            <strong>Ständchen</strong>
+            <button type="button" class="btn btn-sm" onclick="playTestAudio('e2')">▶ Am Hörer testen</button>
+            <form class="upload" action="/upload_easter7" method="POST" enctype="multipart/form-data">
+              <input type="file" name="e7" accept=".wav" aria-label="Ständchen als WAV" required><button type="submit" class="btn btn-sm">Upload</button>
+            </form>
+            <form action="/reset_audio" method="POST" onsubmit="return confirm('Ständchen wirklich auf Standard zurücksetzen?')">
+              <input type="hidden" name="type" value="easter7"><button type="submit" class="text-button">Standard wiederherstellen</button>
+            </form>
+          </div>
         </div>
-      </section>
+      </details>
 
-      <section class="card settings">
-        <h2>Einstellungen</h2>
-        <details class="accordion" id="audioSettings">
-          <summary><span>Audioeinstellungen<small>Hörer &amp; Mikrofon</small></span></summary>
-          <div class="accordion-body">
-            <label for="volRange">Hörer-Lautstärke</label>
-            <div class="slider-box">
-              <input type="range" id="volRange" min="10" max="100" value="%VOLUME%" oninput="updateVolLabel(this.value)" onchange="saveVolume(this.value)">
-              <span id="volVal">%VOLUME% %</span>
-            </div>
-            <small>Bei aufgelegtem Hörer einstellen.</small>
-            <div class="save-status" id="volStatus" role="status"></div>
-            <label for="micRange">Mikrofon-Verstärkung</label>
-            <div class="slider-box">
-              <input type="range" id="micRange" min="2" max="25" value="%MIC_GAIN%" oninput="updateMicLabel(this.value)" onchange="saveMicGain(this.value)">
-              <span id="micVal">%MIC_GAIN% x</span>
-            </div>
-            <small>Niedriger = weniger Hintergrundrauschen.</small>
-          </div>
-        </details>
-
-        <details class="accordion" id="specialSettings">
-          <summary><span>Sonderfunktionen &amp; Event<small>Bimmeln, Codes, Aufnahmedauer</small></span></summary>
-          <div class="accordion-body">
-            <h3>Aufnahmedauer &amp; Zufallsbimmeln</h3>
-            <form action="/save_event_options" method="POST">
-              <div class="grid-2">
-                <div class="form-group"><label for="min_sec">Min. Dauer (Sek.)</label><input id="min_sec" type="number" name="min_sec" value="%MIN_SEC%" min="1" max="10"><small>Kürzere Aufnahmen verwerfen.</small></div>
-                <div class="form-group"><label for="max_sec">Max. Dauer (Sek.)</label><input id="max_sec" type="number" name="max_sec" value="%MAX_SEC%" min="30" max="600"><small>Endet mit Besetztzeichen.</small></div>
-              </div>
-              <div class="form-group">
-                <label class="switch-label"><input type="checkbox" name="ring_active" value="1" %RING_CHECKED%> Zufallsbimmeln aktivieren</label>
-                <small>Auch über Code %CODE_RING% schaltbar.</small>
-              </div>
-              <div class="form-group"><label for="ring_interval">Klingeln alle (Minuten)</label><input id="ring_interval" type="number" name="ring_interval" value="%RING_INTERVAL%" min="5" max="120"></div>
-              <button type="submit" class="btn">Optionen speichern</button>
-            </form>
-            <hr class="section-divider">
-            <h3>Wählscheiben-Codes</h3>
-            <p class="note">Nur 1, 5 und 9 verwenden. Die letzte Nachricht wird mit dem weißen Knopf abgespielt.</p>
-            <form action="/save_codes" method="POST">
-              <div class="code-list">
-                <div class="code-row"><label for="code_e1">Witz anhören<small>%EASTER1_STATUS%</small></label><input id="code_e1" type="text" name="code_e1" value="%CODE_E1%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
-                <div class="code-row"><label for="code_e2">Ständchen anhören<small>%EASTER7_STATUS%</small></label><input id="code_e2" type="text" name="code_e2" value="%CODE_E2%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
-                <div class="code-row"><label for="code_admin">Neue Ansage aufsprechen</label><input id="code_admin" type="text" name="code_admin" value="%CODE_ADMIN%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
-                <div class="code-row"><label for="code_rec_e1">Witz neu aufnehmen</label><input id="code_rec_e1" type="text" name="code_rec_e1" value="%CODE_REC_E1%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
-                <div class="code-row"><label for="code_rec_e2">Ständchen neu aufnehmen</label><input id="code_rec_e2" type="text" name="code_rec_e2" value="%CODE_REC_E2%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
-                <div class="code-row"><label for="code_ring">Zufallsbimmeln umschalten</label><input id="code_ring" type="text" name="code_ring" value="%CODE_RING%" pattern="[159]+" maxlength="6" required inputmode="numeric"></div>
-              </div>
-              <button type="submit" class="btn">Codes speichern</button>
-            </form>
-            <hr class="section-divider">
-            <h3>Easter Eggs</h3>
-            <div class="egg-upload">
-              <strong>Witz</strong>
-              <button type="button" class="btn btn-sm" onclick="playTestAudio('e1')">▶ Am Hörer testen</button>
-              <form class="upload" action="/upload_easter1" method="POST" enctype="multipart/form-data">
-                <input type="file" name="e1" accept=".wav" aria-label="Witz als WAV" required><button type="submit" class="btn btn-sm">Upload</button>
-              </form>
-              <form action="/reset_audio" method="POST" onsubmit="return confirm('Witz wirklich auf Standard zurücksetzen?')">
-                <input type="hidden" name="type" value="easter1"><button type="submit" class="text-button">Standard wiederherstellen</button>
-              </form>
-            </div>
-            <div class="egg-upload">
-              <strong>Ständchen</strong>
-              <button type="button" class="btn btn-sm" onclick="playTestAudio('e2')">▶ Am Hörer testen</button>
-              <form class="upload" action="/upload_easter7" method="POST" enctype="multipart/form-data">
-                <input type="file" name="e7" accept=".wav" aria-label="Ständchen als WAV" required><button type="submit" class="btn btn-sm">Upload</button>
-              </form>
-              <form action="/reset_audio" method="POST" onsubmit="return confirm('Ständchen wirklich auf Standard zurücksetzen?')">
-                <input type="hidden" name="type" value="easter7"><button type="submit" class="text-button">Standard wiederherstellen</button>
-              </form>
-            </div>
-          </div>
-        </details>
-
-        <details class="accordion" id="networkSettings">
-          <summary><span>WLAN &amp; Server<small>Netzwerk-Konfiguration</small></span></summary>
-          <div class="accordion-body">
-            <form action="/save_settings" method="POST">
-              <div class="form-group"><label for="ssid">Heim-WLAN (SSID)</label><input id="ssid" type="text" name="ssid" value="%SSID%"></div>
-              <div class="form-group"><label for="pass">WLAN Passwort</label><input id="pass" type="password" name="pass" value="%PASS%"></div>
-              <div class="form-group"><label for="webhook">Foto4box API / Webhook URL (optional)</label><input id="webhook" type="text" name="webhook" value="%WEBHOOK%" placeholder="https://api.foto4box.de/upload/..."></div>
-              <button type="submit" class="btn">Speichern &amp; Verbinden</button>
-            </form>
-          </div>
-        </details>
-      </section>
-    </aside>
+      <details class="accordion" id="networkSettings">
+        <summary><span>WLAN &amp; Server<small>Netzwerk-Konfiguration</small></span></summary>
+        <div class="accordion-body">
+          <form action="/save_settings" method="POST">
+            <div class="form-group"><label for="ssid">Heim-WLAN (SSID)</label><input id="ssid" type="text" name="ssid" value="%SSID%"></div>
+            <div class="form-group"><label for="pass">WLAN Passwort</label><input id="pass" type="password" name="pass" value="%PASS%"></div>
+            <div class="form-group"><label for="webhook">Foto4box API / Webhook URL (optional)</label><input id="webhook" type="text" name="webhook" value="%WEBHOOK%" placeholder="https://api.foto4box.de/upload/..."></div>
+            <button type="submit" class="btn">Speichern &amp; Verbinden</button>
+          </form>
+        </div>
+      </details>
+    </section>
   </div>
 </div>
 
