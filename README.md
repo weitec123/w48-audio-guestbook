@@ -11,10 +11,9 @@ Ein universelles, autarkes **Audio-Gästebuch** auf Basis des **ESP32-S3** mit W
 - **100 % Störungsfreier Ton:**
   - I2S-Takt (`MAX98357A`) wird im Ruhezustand komplett gestoppt.
   - WLAN schaltet sich beim Abnehmen des Hörers vollständig ab (`WIFI_OFF`) und verbindet sich nach dem Auflegen automatisch wieder.
-  - Verlustfreier Sofort-Start der Aufnahme über einen 8192-Sample RAM-Ringpuffer, während die SD-Karte im Hintergrund die Datei anlegt.
-- **Erdtaste (Taster auf GPIO 9):** Unterbricht jederzeit die Ansage/Aufnahme und spielt sofort die zuletzt aufgenommene Nachricht am Hörer ab.
+  - Die SD-Datei wird vor dem Piepton vorbereitet. Ein RAM-Ringpuffer mit 16384 Samples puffert die anschließende Mikrofonaufnahme bei kurzen Schreibverzögerungen.
+- **Erdtaste (Taster auf GPIO 9):** Spielt die letzte vor dem Abheben gespeicherte Nachricht ab. Die Taste beendet eine laufende Aufnahme. Erreicht diese die Mindestdauer, bleibt sie gespeichert und ist ab dem nächsten Abheben abspielbar.
 - **Wählscheiben-Codes (Toleranz-Raster `1`, `5`, `9`):**
-  - `1`: Letzte Aufnahme anhören
   - `5`: Easter Egg 1 (Witz) anhören
   - `9`: Easter Egg 2 (Ständchen) anhören
   - `199`: Neue Begrüßungsansage direkt am Hörer aufsprechen
@@ -23,9 +22,11 @@ Ein universelles, autarkes **Audio-Gästebuch** auf Basis des **ESP32-S3** mit W
   - `9999`: Zufalls-Klingeln (Glocke) an-/ausschalten
 - **Web-Dashboard (`http://audio-guestbook.local`):**
   - Live-Speicherplatzanzeige (MB & Stunden/Minuten)
-  - Lautstärke & Mikrofon-Verstärkung (Gain) stufenlos einstellbar
+  - Hörerlautstärke und Mikrofon-Verstärkung (Gain) in den aufklappbaren Audioeinstellungen einstellbar
   - Einzel-Download, Direkt-Player im Browser und **1-Klick ZIP-Download** aller Aufnahmen
-  - Eigene `.wav`-Dateien für Ansage und Easter Eggs hochladen
+  - Unter **Begrüßungsansage** eine WhatsApp-Sprachnachricht (`.opus`, `.ogg`) oder `.wav` auswählen und **Ansage hochladen** drücken. Der Browser wandelt die Datei lokal in Mono-WAV mit 16 kHz und 16 Bit PCM um. Falls der Browser Opus nicht lesen kann, Chrome verwenden. Den Hörer während des Uploads aufgelegt lassen. Der Upload überschreibt die bisherige eigene Ansage.
+  - **Standardansage wiederherstellen** löscht nach Bestätigung nur die eigene Begrüßung. Die integrierte Ansage ist anschließend wieder aktiv. Gästenachrichten bleiben erhalten.
+  - Eigene `.wav`-Dateien für Easter Eggs hochladen
 
 ## 📦 Benötigte Bauteile (BOM)
 

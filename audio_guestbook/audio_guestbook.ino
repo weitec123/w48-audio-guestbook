@@ -64,7 +64,6 @@ bool ringActive = false;
 int ringIntervalMin = 30;
 
 // Wählscheiben-Codes (frei konfigurierbar)
-String codeLastRec = "0";
 String codeRingToggle = "99";
 String codeAdminPin = "123";
 String codeEaster1 = "1";
@@ -727,7 +726,6 @@ void handleRoot() {
   page.replace("%RING_INTERVAL%", String(ringIntervalMin));
   page.replace("%EASTER1_STATUS%", (storageFS->exists("/easter_1.wav") || LittleFS.exists("/easter_1.wav")) ? "<span class='badge'>Eigene WAV aktiv</span>" : "<span class='badge' style='background:#7f8c8d'>Standard aktiv</span>");
   page.replace("%EASTER7_STATUS%", (storageFS->exists("/easter_7.wav") || LittleFS.exists("/easter_7.wav")) ? "<span class='badge'>Eigene WAV aktiv</span>" : "<span class='badge' style='background:#7f8c8d'>Standard aktiv</span>");
-  page.replace("%CODE_LAST%", codeLastRec);
   page.replace("%CODE_RING%", codeRingToggle);
   page.replace("%CODE_ADMIN%", codeAdminPin);
   page.replace("%CODE_E1%", codeEaster1);
@@ -738,14 +736,21 @@ void handleRoot() {
 }
 
 void handleSetVolume() {
-  if (server.hasArg("vol")) {
-    currentVolume = server.arg("vol").toInt();
-    if (currentVolume < 10) currentVolume = 10;
-    if (currentVolume > 100) currentVolume = 100;
-    prefs.putInt("vol", currentVolume);
+  if (!server.hasArg("vol")) {
+    server.send(400, "text/plain", "Lautstaerke fehlt");
+    return;
+  }
+  int requestedVolume = constrain(server.arg("vol").toInt(), 10, 100);
+  if (requestedVolume != currentVolume) {
+    if (prefs.putInt("vol", requestedVolume) != sizeof(int32_t)) {
+      server.send(500, "text/plain", "Speichern fehlgeschlagen");
+      return;
+    }
+    currentVolume = requestedVolume;
     Serial.printf("Neue Lautstaerke: %d%%\n", currentVolume);
   }
-  server.send(200, "text/plain", "OK");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "text/plain", String(currentVolume));
 }
 
 void handleSetMicGain() {
@@ -784,10 +789,6 @@ String sanitizeCode(String in, const char* fallback) {
 }
 
 void handleSaveCodes() {
-  if (server.hasArg("code_last")) {
-    codeLastRec = sanitizeCode(server.arg("code_last"), "1");
-    prefs.putString("c_last", codeLastRec);
-  }
   if (server.hasArg("code_ring")) {
     codeRingToggle = sanitizeCode(server.arg("code_ring"), "9999");
     prefs.putString("c_ring", codeRingToggle);
@@ -812,8 +813,8 @@ void handleSaveCodes() {
     codeRecEaster2 = sanitizeCode(server.arg("code_rec_e2"), "999");
     prefs.putString("c_re2", codeRecEaster2);
   }
-  Serial.printf("Codes aktualisiert: Last=%s, Ring=%s, Admin=%s, E1=%s, RecE1=%s, E2=%s, RecE2=%s\n",
-    codeLastRec.c_str(), codeRingToggle.c_str(), codeAdminPin.c_str(), codeEaster1.c_str(), codeRecEaster1.c_str(), codeEaster2.c_str(), codeRecEaster2.c_str());
+  Serial.printf("Codes aktualisiert: Ring=%s, Admin=%s, E1=%s, RecE1=%s, E2=%s, RecE2=%s\n",
+    codeRingToggle.c_str(), codeAdminPin.c_str(), codeEaster1.c_str(), codeRecEaster1.c_str(), codeEaster2.c_str(), codeRecEaster2.c_str());
   server.sendHeader("Location", "/");
   server.send(303);
 }
@@ -1155,7 +1156,6 @@ void setup() {
   maxRecordSec = prefs.getInt("max_sec", 180);
   ringActive = prefs.getBool("ring_act", false);
   ringIntervalMin = prefs.getInt("ring_int", 30);
-  codeLastRec = prefs.getString("c_last", "1");
   codeEaster1 = prefs.getString("c_e1", "5");
   codeEaster2 = prefs.getString("c_e2", "9");
   codeAdminPin = prefs.getString("c_adm", "199");
@@ -1164,7 +1164,6 @@ void setup() {
   codeRingToggle = prefs.getString("c_ring", "9999");
 
   // Migration alter Standard-Codes auf 1/5/9 Raster:
-  if (codeLastRec == "0") { codeLastRec = "1"; prefs.putString("c_last", "1"); }
   if (codeEaster1 == "1") { codeEaster1 = "5"; prefs.putString("c_e1", "5"); }
   if (codeEaster2 == "7" || codeEaster2 == "8") { codeEaster2 = "9"; prefs.putString("c_e2", "9"); }
   if (codeAdminPin == "123") { codeAdminPin = "199"; prefs.putString("c_adm", "199"); }
@@ -1172,14 +1171,15 @@ void setup() {
   if (codeRecEaster2 == "777") { codeRecEaster2 = "999"; prefs.putString("c_re2", "999"); }
   if (codeRingToggle == "99") { codeRingToggle = "9999"; prefs.putString("c_ring", "9999"); }
 
-  Serial.printf("Codes geladen -> LastRec: '%s', E1: '%s', E2: '%s', Admin: '%s', RecE1: '%s', RecE2: '%s', Ring: '%s'\n",
-    codeLastRec.c_str(), codeEaster1.c_str(), codeEaster2.c_str(), codeAdminPin.c_str(), codeRecEaster1.c_str(), codeRecEaster2.c_str(), codeRingToggle.c_str());
+  Serial.printf("Codes geladen -> E1: '%s', E2: '%s', Admin: '%s', RecE1: '%s', RecE2: '%s', Ring: '%s'\n",
+    codeEaster1.c_str(), codeEaster2.c_str(), codeAdminPin.c_str(), codeRecEaster1.c_str(), codeRecEaster2.c_str(), codeRingToggle.c_str());
 
   initI2S();
   startWiFiNetwork();
 
   server.on("/", HTTP_GET, handleRoot);
   server.on("/set_volume", HTTP_GET, handleSetVolume);
+  server.on("/set_volume", HTTP_POST, handleSetVolume);
   server.on("/set_mic_gain", HTTP_GET, handleSetMicGain);
   server.on("/play_test", HTTP_GET, handlePlayTest);
   server.on("/download", HTTP_GET, handleDownload);
@@ -1208,7 +1208,6 @@ void setup() {
 }
 
 bool hasLongerCodeWithPrefix(const String& prefix) {
-  if (codeLastRec.length() > prefix.length() && codeLastRec.startsWith(prefix)) return true;
   if (codeEaster1.length() > prefix.length() && codeEaster1.startsWith(prefix)) return true;
   if (codeEaster2.length() > prefix.length() && codeEaster2.startsWith(prefix)) return true;
   if (codeAdminPin.length() > prefix.length() && codeAdminPin.startsWith(prefix)) return true;
@@ -1231,11 +1230,7 @@ void handleDialAction(const String& code) {
   Serial.println("Eingegebener Code: " + code);
   if (code.length() == 0) return;
 
-  if (code == codeLastRec) {
-    // Letzte Aufnahme abhören
-    if (isRecording) stopRecording();
-    play_last_recording();
-  } else if (code == codeEaster1) {
+  if (code == codeEaster1) {
     // Easter Egg 1 (z. B. Witz anhören)
     if (isRecording) stopRecording();
     play_beep();
@@ -1323,7 +1318,7 @@ void loop() {
       Serial.printf("Impulse: %d -> Ziffer erkannt: %d (Aktueller Code: %s)\n", rawPulses, mappedDigit, dialedCode.c_str());
 
       // Sofort ausführen, wenn ein gültiger Code erreicht ist UND kein längerer Code mehr folgen kann (z. B. 199, 599, 9999):
-      bool isMatch = (dialedCode == codeLastRec || dialedCode == codeEaster1 || dialedCode == codeEaster2 ||
+      bool isMatch = (dialedCode == codeEaster1 || dialedCode == codeEaster2 ||
                       dialedCode == codeAdminPin || dialedCode == codeRecEaster1 || dialedCode == codeRecEaster2 || dialedCode == codeRingToggle);
       bool hasLonger = hasLongerCodeWithPrefix(dialedCode);
       Serial.printf("Code-Check fuer '%s': Match=%d, LaengerMoeglich=%d\n", dialedCode.c_str(), isMatch, hasLonger);

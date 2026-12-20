@@ -38,6 +38,26 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .switch-label { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 15px; font-weight: 600; }
     .switch-label input { width: 20px; height: 20px; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+    .accordion { padding: 0; }
+    .accordion summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 19px 20px; font-size: 1.15rem; font-weight: 650; color: #2c3e50; cursor: pointer; list-style: none; }
+    .accordion summary::-webkit-details-marker { display: none; }
+    .accordion summary::after { content: "▾"; color: #667085; font-size: 1.25rem; }
+    .accordion[open] summary::after { content: "▴"; }
+    .accordion[open] summary { border-bottom: 1px solid #eef0f4; }
+    .accordion-body { padding: 0 20px 20px; }
+    .accordion-body h3 { margin: 20px 0 10px; font-size: 1rem; color: #2c3e50; }
+    .section-divider { border: 0; border-top: 1px solid #eef0f4; margin: 24px 0; }
+    .hint, .save-status { color: #666; font-size: 13px; }
+    .save-status { min-height: 1.2em; margin-top: 6px; }
+    .recordings-scroll { max-height: 420px; overflow: auto; }
+    .table-scroll { overflow-x: auto; }
+    @media (max-width: 600px) {
+      body { padding: 10px; }
+      .card { padding: 14px; }
+      .accordion { padding: 0; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .accordion-body { padding: 0 14px 14px; }
+    }
   </style>
 </head>
 <body>
@@ -56,26 +76,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       <div class="progress-fill"></div>
     </div>
     <small style="color: #666;">Aktueller Speicher: Interner Flash (LittleFS).</small>
-  </div>
-
-  <!-- Lautstaerke -->
-  <div class="card">
-    <h2>🔊 H&ouml;rer-Lautst&auml;rke</h2>
-    <div class="slider-box">
-      <input type="range" id="volRange" min="10" max="100" value="%VOLUME%" oninput="updateVolLabel(this.value)" onchange="saveVolume(this.value)">
-      <span id="volVal" style="font-weight:bold; min-width: 45px;">%VOLUME% %</span>
-    </div>
-    <small style="color: #666;">Wiedergabelautst&auml;rke am H&ouml;rer.</small>
-  </div>
-
-  <!-- Mikrofon-Empfindlichkeit -->
-  <div class="card">
-    <h2>🎤 Mikrofon-Aufnahmelautst&auml;rke</h2>
-    <div class="slider-box">
-      <input type="range" id="micRange" min="2" max="25" value="%MIC_GAIN%" oninput="updateMicLabel(this.value)" onchange="saveMicGain(this.value)">
-      <span id="micVal" style="font-weight:bold; min-width: 45px;">%MIC_GAIN% x</span>
-    </div>
-    <small style="color: #666;">Empfindlichkeit des Mikrofons (niedriger = weniger Hintergrundrauschen, h&ouml;her = lauter).</small>
   </div>
 
   <!-- Begruessung -->
@@ -106,30 +106,80 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button class="btn btn-danger" onclick="clearAll()">🗑️ Event zur&uuml;cksetzen</button>
       </div>
     </div>
-    <div id="recordingsList">%RECORDINGS_TABLE%</div>
+    <div id="recordingsList" class="recordings-scroll">%RECORDINGS_TABLE%</div>
   </div>
 
-  <!-- Waehlscheiben-Codes -->
-  <div class="card">
-    <h2>🔢 W&auml;hlscheiben-Codes &amp; Funktionen</h2>
+  <details class="card accordion" id="audioSettings">
+    <summary>🔊 Audioeinstellungen</summary>
+    <div class="accordion-body">
+      <h3>H&ouml;rer-Lautst&auml;rke</h3>
+    <div class="slider-box">
+      <input type="range" id="volRange" min="10" max="100" value="%VOLUME%" oninput="updateVolLabel(this.value)" onchange="saveVolume(this.value)">
+      <span id="volVal" style="font-weight:bold; min-width: 45px;">%VOLUME% %</span>
+    </div>
+    <small style="color: #666;">Wiedergabe am H&ouml;rer. Die Einstellung wird bei aufgelegtem H&ouml;rer gespeichert.</small>
+    <div class="save-status" id="volStatus" role="status" aria-live="polite"></div>
+
+      <h3>Mikrofon-Aufnahmelautst&auml;rke</h3>
+    <div class="slider-box">
+      <input type="range" id="micRange" min="2" max="25" value="%MIC_GAIN%" oninput="updateMicLabel(this.value)" onchange="saveMicGain(this.value)">
+      <span id="micVal" style="font-weight:bold; min-width: 45px;">%MIC_GAIN% x</span>
+    </div>
+    <small style="color: #666;">Empfindlichkeit des Mikrofons (niedriger = weniger Hintergrundrauschen, h&ouml;her = lauter).</small>
+
+    </div>
+  </details>
+
+  <details class="card accordion" id="specialSettings">
+    <summary>⚙️ Sonderfunktionen &amp; Event-Optionen</summary>
+    <div class="accordion-body">
+      <h3>Aufnahmedauer &amp; Zufallsbimmeln</h3>
+    <form action="/save_event_options" method="POST">
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Minimale Aufnahmedauer (Sekunden):</label>
+          <input type="number" name="min_sec" value="%MIN_SEC%" min="1" max="10">
+          <small style="color:#666;">K&uuml;rzere Versuche werden automatisch verworfen.</small>
+        </div>
+        <div class="form-group">
+          <label>Maximale Aufnahmedauer (Sekunden):</label>
+          <input type="number" name="max_sec" value="%MAX_SEC%" min="30" max="600">
+          <small style="color:#666;">Stoppt automatisch mit Besetztzeichen.</small>
+        </div>
+      </div>
+
+      <hr style="border:0; border-top:1px solid #eee; margin:15px 0;">
+
+      <div class="form-group">
+        <label class="switch-label">
+          <input type="checkbox" name="ring_active" value="1" %RING_CHECKED%>
+          🔔 Zuf&auml;lliges Bimmeln aktivieren (G&auml;ste anlocken) &ndash; <em>auch per Code %CODE_RING% schaltbar</em>
+        </label>
+        <div style="margin-top:10px;" class="grid-2">
+          <div>
+            <label>Alle wie viele Minuten klingeln?</label>
+            <input type="number" name="ring_interval" value="%RING_INTERVAL%" min="5" max="120">
+          </div>
+        </div>
+      </div>
+      <button type="submit" class="btn">Optionen speichern</button>
+    </form>
+
+      <hr class="section-divider">
+      <h3>W&auml;hlscheiben-Codes &amp; Easter Eggs</h3>
     <div style="background:#eef6ff; border-left:4px solid #3498db; padding:10px 14px; margin-bottom:15px; border-radius:4px; font-size:13px; line-height:1.4;">
       <strong>💡 Toleranz-Raster f&uuml;r historische W48-W&auml;hlscheiben:</strong><br>
-      Um Fehlw&auml;hlungen durch gealterte Mechanik (Prellen, Toleranzen) v&ouml;llig auszuschlie&szlig;en, sind <strong>nur die Ziffern 1, 5 und 9</strong> zul&auml;ssig:<br>
+      Um Fehlw&auml;hlungen durch gealterte Mechanik zu reduzieren, werden die Impulse auf <strong>1, 5 und 9</strong> abgebildet:<br>
       &bull; <strong>1</strong> (1&ndash;3 Impulse) &nbsp;|&nbsp; &bull; <strong>5</strong> (4&ndash;6 Impulse) &nbsp;|&nbsp; &bull; <strong>9</strong> (7&ndash;11 Impulse)<br>
-      Damit funktionieren auch mehrstellige PINs wie <code>199</code>, <code>599</code>, <code>999</code> oder <code>9999</code> zu 100% narrensicher.
+      Damit funktionieren auch mehrstellige PINs wie <code>199</code>, <code>599</code>, <code>999</code> oder <code>9999</code> mit dem Toleranz-Raster.
     </div>
+    <p class="hint">Letzte Aufnahme: wei&szlig;en Knopf am Telefon dr&uuml;cken.</p>
     <form action="/save_codes" method="POST">
-      <table>
+      <div class="table-scroll"><table>
         <thead>
           <tr><th>Funktion</th><th>Code (nur 1, 5, 9)</th><th>Status / Datei</th><th>Aktion</th></tr>
         </thead>
         <tbody>
-          <tr>
-            <td><strong>Letzte Aufnahme anh&ouml;ren</strong></td>
-            <td><input type="text" name="code_last" value="%CODE_LAST%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
-            <td><span class="badge">System</span></td>
-            <td><em>Am H&ouml;rer w&auml;hlen</em></td>
-          </tr>
           <tr>
             <td><strong>Easter Egg 1 anh&ouml;ren (Witz)</strong></td>
             <td><input type="text" name="code_e1" value="%CODE_E1%" pattern="[159]*" maxlength="6" oninput="this.value = this.value.replace(/[^159]/g, '')" title="Nur 1, 5 oder 9" style="width:70px; text-align:center; font-weight:bold;"></td>
@@ -167,7 +217,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
             <td><em>Am H&ouml;rer w&auml;hlen</em></td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center;">
         <button type="submit" class="btn">💾 Codes speichern</button>
         <span class="hint">Ausschlie&szlig;lich Kombinationen aus 1, 5 und 9 erlaubt (z. B. 1, 5, 9, 199, 599, 999, 9999).</span>
@@ -205,46 +255,13 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         </form>
       </div>
     </div>
-  </div>
 
-  <!-- Event-Schutz & Zufalls-Klingeln -->
-  <div class="card">
-    <h2>🛎️ Event-Optionen &amp; Bimmeln</h2>
-    <form action="/save_event_options" method="POST">
-      <div class="grid-2">
-        <div class="form-group">
-          <label>Minimale Aufnahmedauer (Sekunden):</label>
-          <input type="number" name="min_sec" value="%MIN_SEC%" min="1" max="10">
-          <small style="color:#666;">K&uuml;rzere Versuche werden automatisch verworfen.</small>
-        </div>
-        <div class="form-group">
-          <label>Maximale Aufnahmedauer (Sekunden):</label>
-          <input type="number" name="max_sec" value="%MAX_SEC%" min="30" max="600">
-          <small style="color:#666;">Stoppt automatisch mit Besetztzeichen.</small>
-        </div>
-      </div>
+    </div>
+  </details>
 
-      <hr style="border:0; border-top:1px solid #eee; margin:15px 0;">
-
-      <div class="form-group">
-        <label class="switch-label">
-          <input type="checkbox" name="ring_active" value="1" %RING_CHECKED%>
-          🔔 Zuf&auml;lliges Bimmeln aktivieren (G&auml;ste anlocken) &ndash; <em>auch per Code 99 schaltbar</em>
-        </label>
-        <div style="margin-top:10px;" class="grid-2">
-          <div>
-            <label>Alle wie viele Minuten klingeln?</label>
-            <input type="number" name="ring_interval" value="%RING_INTERVAL%" min="5" max="120">
-          </div>
-        </div>
-      </div>
-      <button type="submit" class="btn">Optionen speichern</button>
-    </form>
-  </div>
-
-  <!-- Einstellungen -->
-  <div class="card">
-    <h2>⚙️ Einstellungen (WLAN &amp; Server)</h2>
+  <details class="card accordion" id="networkSettings">
+    <summary>🌐 WLAN &amp; Server</summary>
+    <div class="accordion-body">
     <form action="/save_settings" method="POST">
       <div class="form-group">
         <label>Heim-WLAN (SSID):</label>
@@ -260,7 +277,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       </div>
       <button type="submit" class="btn">Speichern &amp; Verbinden</button>
     </form>
-  </div>
+
+    </div>
+  </details>
+
+
 </div>
 
 <script>
@@ -325,11 +346,34 @@ document.getElementById('greetingUpload').onsubmit = async function(event) {
     controls.forEach(el => el.disabled = false);
   }
 };
+const volRange = document.getElementById('volRange');
+let confirmedVolume = volRange.value;
 function updateVolLabel(val) {
   document.getElementById('volVal').innerText = val + ' %';
+  document.getElementById('volStatus').textContent = 'Noch nicht gespeichert';
 }
-function saveVolume(val) {
-  fetch('/set_volume?vol=' + val);
+async function saveVolume(val) {
+  const status = document.getElementById('volStatus');
+  volRange.disabled = true;
+  status.textContent = 'Wird gespeichert …';
+  try {
+    const response = await fetch('/set_volume?vol=' + encodeURIComponent(val), {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) throw new Error('Speichern fehlgeschlagen');
+    const saved = (await response.text()).trim();
+    if (!/^\d+$/.test(saved) || Number(saved) < 10 || Number(saved) > 100) throw new Error('Ungültige Antwort');
+    confirmedVolume = saved;
+    volRange.value = saved;
+    document.getElementById('volVal').textContent = saved + ' %';
+    status.textContent = 'Am Telefon gespeichert';
+  } catch (error) {
+    volRange.value = confirmedVolume;
+    document.getElementById('volVal').textContent = confirmedVolume + ' %';
+    status.textContent = 'Speichern nicht bestätigt. Hörer auflegen und erneut versuchen.';
+  } finally {
+    volRange.disabled = false;
+  }
 }
 function updateMicLabel(val) {
   document.getElementById('micVal').innerText = val + ' x';
