@@ -1,14 +1,16 @@
 # ☎️ Universal ESP32-S3 Audio Guestbook (Vintage Telefone & DIY)
 
-Ein universelles, autarkes **Audio-Gästebuch** auf Basis des **ESP32-S3** mit Web-Dashboard, MicroSD-Speicher (16-Bit PCM Studio-Qualität), automatischer Störgeräusch-Unterdrückung und flexibler Steuerung.
+Ein universelles, autarkes **Audio-Gästebuch** auf Basis des **ESP32-S3** mit Web-Dashboard, MicroSD-Speicher (unkomprimiertes 16-Bit PCM), automatischer Störgeräusch-Unterdrückung und flexibler Steuerung.
 
 > **Universell einsetzbar:** Entwickelt und praktisch erprobt in einem historischen **W48 Bakelit-Telefon**, eignet sich dieser Code für **jedes beliebige Vintage-Telefon** (z. B. FeTAp 611/791, US-Telefone wie Western Electric 500), Tastentelefone oder eigene DIY-Gehäuse. Jeder Standard-Gabelkontakt (Schalter) und handelsübliche Impuls-Wählscheiben bzw. Taster werden direkt unterstützt.
 
-![Web Interface](webinterface.png)
+![Web-Dashboard mit Beispieldaten](webinterface.png)
+
+*Das Web-Dashboard mit Beispieldaten*
 
 ## ✨ Features
-- **Unkomprimierte 16-Bit PCM Studio-Qualität (16 kHz WAV)** direkt auf MicroSD-Karte (Fallback auf internen LittleFS-Flash).
-- **100 % Störungsfreier Ton:**
+- **Unkomprimierte Aufnahmen (WAV, 16 kHz, 16 Bit PCM)** direkt auf MicroSD-Karte (Fallback auf internen LittleFS-Flash).
+- **Maßnahmen gegen Störgeräusche:**
   - I2S-Takt (`MAX98357A`) wird im Ruhezustand komplett gestoppt.
   - WLAN schaltet sich beim Abnehmen des Hörers vollständig ab (`WIFI_OFF`) und verbindet sich nach dem Auflegen automatisch wieder.
   - Die SD-Datei wird vor dem Piepton vorbereitet. Ein RAM-Ringpuffer mit 16384 Samples puffert die anschließende Mikrofonaufnahme bei kurzen Schreibverzögerungen.
@@ -21,9 +23,11 @@ Ein universelles, autarkes **Audio-Gästebuch** auf Basis des **ESP32-S3** mit W
   - `999`: Easter Egg 2 neu aufsprechen
   - `9999`: Zufalls-Klingeln (Glocke) an-/ausschalten
 - **Web-Dashboard (`http://audio-guestbook.local`):**
+  - Helle, einspaltige Oberfläche mit Begrüßungsansage, Nachrichten und Einstellungen untereinander
+  - Audioeinstellungen, Sonderfunktionen und WLAN zum Aufklappen
   - Live-Speicherplatzanzeige (MB & Stunden/Minuten)
   - Hörerlautstärke und Mikrofon-Verstärkung (Gain) in den aufklappbaren Audioeinstellungen einstellbar
-  - Einzel-Download, Direkt-Player im Browser und **1-Klick ZIP-Download** aller Aufnahmen
+  - Einzel-Download, gemeinsamer Player im Browser und **1-Klick ZIP-Download** aller Aufnahmen
   - Unter **Begrüßungsansage** eine WhatsApp-Sprachnachricht (`.opus`, `.ogg`) oder `.wav` auswählen und **Ansage hochladen** drücken. Der Browser wandelt die Datei lokal in Mono-WAV mit 16 kHz und 16 Bit PCM um. Falls der Browser Opus nicht lesen kann, Chrome verwenden. Den Hörer während des Uploads aufgelegt lassen. Der Upload überschreibt die bisherige eigene Ansage.
   - **Standardansage wiederherstellen** löscht nach Bestätigung nur die eigene Begrüßung. Die integrierte Ansage ist anschließend wieder aktiv. Gästenachrichten bleiben erhalten.
   - Eigene `.wav`-Dateien für Easter Eggs hochladen
